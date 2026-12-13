@@ -1,6 +1,13 @@
+import numpy as np
 import xarray as xr
+
 from .dimensions import physical_names
 from .grids import get_grid
+
+__all__ = ["surjection", "biject", "regular_indef_integrate", "normalize_time_by", "downsample", "pnchunk",
+           "pnsel", "pnisel", "pndiff", "pndifferentiate",
+           "pnsum", "pnintegrate", "pnmean", "pnstd", "pnvar", "pnmax", "pnmin", "pnmedian",
+           "open_simulation"]
 
 # The physical dimension of each dimension of a grid's cells. `biject` and the pn functions
 # take such a mapping as `surjection`, and by default build it from the names of the
@@ -22,7 +29,7 @@ def biject(darray, *args, surjection=None):
     and `z` will be automatically renamed.
 
     This makes calling functions easier as instead of calling `darray.u.plot(x='x_faa', y='z_aac')`,
-    you can call `darray.pnplot(x='x', y='z')`
+    you can call `darray.pn.plot(x='x', y='z')`
     """
     if surjection is None:
         surjection = physical_names(darray.dims)
@@ -37,11 +44,11 @@ xr.DataArray.biject = biject
 
 def regular_indef_integrate(f, dim):
     """
-    Computes the indefinite integral (or antiderivative) of f over the dimension f
-    when f is equaly spaced in dim.
+    Computes the indefinite integral (or antiderivative) of f over the dimension `dim`
+    when f is equally spaced in dim.
     """
-    Δt = f[dim].diff(dim).mean()
-    return f.cumsum(dim) * Δt
+    Δ = f[dim].diff(dim).mean()
+    return f.cumsum(dim) * Δ
 
 
 def normalize_time_by(darray, seconds=1, new_units="seconds"):
@@ -52,7 +59,6 @@ def normalize_time_by(darray, seconds=1, new_units="seconds"):
     xarray read the time of Oceananigans' output as seconds; older ones, or
     `decode_timedelta=True`, as timedeltas.
     """
-    import numpy as np
     time = darray.time.variable
     if np.issubdtype(time.dtype, np.timedelta64):
         time = time / np.timedelta64(1, "s")
@@ -63,7 +69,6 @@ def normalize_time_by(darray, seconds=1, new_units="seconds"):
     darray = darray.assign_coords(time = time / seconds)
     darray.time.attrs = dict(units=new_units)
     return darray
-
 
 
 def downsample(darray, round_func=round, **dim_limits):
@@ -81,8 +86,7 @@ def downsample(darray, round_func=round, **dim_limits):
     return darray
 
 
-
-def pnchunk(darray, maxsize_4d=1000**2, sample_var="u", round_func=round, **kwargs):
+def pnchunk(darray, maxsize_4d=1000**2, sample_var="u", round_func=round):
     """ Chunk `darray` in time while keeping each chunk's size roughly
     around `maxsize_4d`. The default `maxsize_4d=1000**2` comes from
     xarray's rule of thumb for chunking:
@@ -99,41 +103,57 @@ xr.DataArray.pnchunk = pnchunk
 xr.Dataset.pnchunk = pnchunk
 
 
-funcnames_nonreduc = ["sel", "isel", "diff", "differentiate"]
-for funcname in funcnames_nonreduc:
-    funcdef = f'''
-def pn{funcname}(darray, *, surjection=None, **kwargs):
-    """
-    Bijects darray to change the names of the dimensions before calling
-    xarray's `{funcname}()` function
-    """
-    if surjection is None:
-        surjection = physical_names(darray.dims)
-    dims = [ dim for dim in kwargs.keys() if dim in surjection.values() ]
-    return biject(darray, *dims, surjection=surjection).{funcname}(**kwargs)
-xr.DataArray.pn{funcname} = pn{funcname}
-xr.Dataset.pn{funcname} = pn{funcname}'''
-    exec(funcdef)
+#####
+##### xarray's selections and reductions, with each dimension named after its coordinate
+#####
+
+def _selection(name):
+    """The pn version of xarray's method `name`, which takes the dimensions as keyword arguments (sel, isel, ...)"""
+    def pn_function(darray, *, surjection=None, **kwargs):
+        if surjection is None:
+            surjection = physical_names(darray.dims)
+        dims = [ dim for dim in kwargs.keys() if dim in surjection.values() ]
+        return getattr(biject(darray, *dims, surjection=surjection), name)(**kwargs)
+    return _named(pn_function, name)
 
 
-funcnames_reduc = ["sum", "integrate", "mean", "std", "var", "max", "min", "median"]
-for funcname in funcnames_reduc:
-    funcdef = f'''
-def pn{funcname}(darray, dim=None, *, surjection=None, **kwargs):
-    """
+def _reduction(name):
+    """The pn version of xarray's method `name`, which takes the dimensions as its first argument (mean, sum, ...)"""
+    def pn_function(darray, dim=None, *, surjection=None, **kwargs):
+        if dim is None: # biject() receives a list of dims; the reduction receives an iterable
+            bj_dims = ()
+        elif isinstance(dim, (tuple, list)):
+            bj_dims = dim
+        else:
+            bj_dims = [dim]
+        return getattr(biject(darray, *bj_dims, surjection=surjection), name)(dim, **kwargs)
+    return _named(pn_function, name)
+
+
+def _named(pn_function, name):
+    pn_function.__name__ = pn_function.__qualname__ = "pn" + name
+    pn_function.__doc__ = f"""
     Bijects darray to change the names of the dimensions before calling
-    xarray's `{funcname}()` function
+    xarray's `{name}()` function
     """
-    if dim is None: # biject() receives a list of dims; funcname() receives iterable
-        bj_dims = ()
-    elif isinstance(dim, tuple) or isinstance(dim, list):
-        bj_dims = dim
-    else:
-        bj_dims = [dim]
-    return biject(darray, *bj_dims, surjection=surjection).{funcname}(dim, **kwargs)
-xr.DataArray.pn{funcname} = pn{funcname}
-xr.Dataset.pn{funcname} = pn{funcname}'''
-    exec(funcdef)
+    setattr(xr.DataArray, pn_function.__name__, pn_function)
+    setattr(xr.Dataset, pn_function.__name__, pn_function)
+    return pn_function
+
+
+pnsel = _selection("sel")
+pnisel = _selection("isel")
+pndiff = _selection("diff")
+pndifferentiate = _selection("differentiate")
+
+pnsum = _reduction("sum")
+pnintegrate = _reduction("integrate")
+pnmean = _reduction("mean")
+pnstd = _reduction("std")
+pnvar = _reduction("var")
+pnmax = _reduction("max")
+pnmin = _reduction("min")
+pnmedian = _reduction("median")
 
 
 def open_simulation(fname,
@@ -163,7 +183,6 @@ def open_simulation(fname,
     #+++ Returning only unique times. Useful if simulation was restarted and there's overlap in time.
     # (Before squeezing, which takes away the time dimension of a file with a single time.)
     if unique and "time" in ds.dims:
-        import numpy as np
         _, index = np.unique(ds["time"], return_index=True)
         if verbose and (len(index)!=len(ds.time)): print("Cleaning non-unique indices")
         ds = ds.isel(time=index)
@@ -174,4 +193,3 @@ def open_simulation(fname,
     #---
 
     return grid_ds, ds
-

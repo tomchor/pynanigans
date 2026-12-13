@@ -4,38 +4,11 @@ Python scripts for Oceananigans.jl NetCDF output
 
 ## Installation
 
-### Using pip
-
-You can install pynanigans directly from the repository:
-
 ```bash
 pip install git+https://github.com/tomchor/pynanigans.git
 ```
 
-Or install from a local clone:
-
-```bash
-git clone https://github.com/tomchor/pynanigans.git
-cd pynanigans
-pip install -e .
-```
-
-### Using conda
-
-If you prefer using conda, you can create an environment with all dependencies:
-
-```bash
-# Clone the repository
-git clone https://github.com/tomchor/pynanigans.git
-cd pynanigans
-
-# Create and activate conda environment
-conda env create -f environment.yml
-conda activate p39
-
-# Install the package
-pip install -e .
-```
+pynanigans needs Python 3.10 or later, and installs numpy, xarray, xgcm, matplotlib and netCDF4.
 
 ## Usage
 
@@ -85,41 +58,25 @@ xgcm computes what Oceananigans computes, with these exceptions:
 
 pynanigans can't build the grid of an `OrthogonalSphericalShellGrid` (tripolar, rotated latitude-longitude and cubed sphere grids), whose horizontal dimensions are indices, of a file that holds the output of several grids (dimensions suffixed `_grid1`, `_grid2`, ...), or of dimensions named by a custom `dimension_name_generator`. `open_simulation` and `get_grid` raise an error for those, unless they are given the grid's `coords` and `metrics`, as `xgcm.Grid` takes them (`open_simulation` takes them in `grid_kwargs`).
 
-## Dependencies
-
-The package requires:
-- Python >= 3.9
-- numpy
-- xarray
-- xgcm
-- matplotlib
-
 ## Development
 
-To set up a development environment:
+Install pynanigans from a clone, with the packages that the tests use:
 
-1. Clone the repository:
 ```bash
 git clone https://github.com/tomchor/pynanigans.git
 cd pynanigans
+pip install -e ".[test]"
 ```
 
-2. Create a virtual environment and install dependencies:
+Most tests read files written by Oceananigans itself. With Julia installed, `tests/make_netcdf.jl` writes them to `tests/data/` in a few minutes, most of which go to compiling:
+
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -e ".[dev]"
+julia --project=tests -e 'using Pkg; Pkg.instantiate()'
+julia --project=tests tests/make_netcdf.jl
+pytest
 ```
 
-3. Install development dependencies:
-```bash
-pip install pytest pytest-cov
-```
-
-4. Run tests:
-```bash
-pytest tests/
-```
+Without the files, the tests that read them are skipped; with `PYNANIGANS_REQUIRE_OUTPUT=1`, as in CI, they fail instead. CI writes the files with the latest release of Oceananigans, runs the tests on Python 3.10 and later and on the versions of xgcm that `get_grid` addresses differently, and runs every week to test new releases of Oceananigans.
 
 ## License
 
