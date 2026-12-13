@@ -9,13 +9,13 @@ Python scripts for Oceananigans.jl NetCDF output
 You can install pynanigans directly from the repository:
 
 ```bash
-pip install git+https://github.com/yourusername/pynanigans.git
+pip install git+https://github.com/tomchor/pynanigans.git
 ```
 
 Or install from a local clone:
 
 ```bash
-git clone https://github.com/yourusername/pynanigans.git
+git clone https://github.com/tomchor/pynanigans.git
 cd pynanigans
 pip install -e .
 ```
@@ -26,7 +26,7 @@ If you prefer using conda, you can create an environment with all dependencies:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/pynanigans.git
+git clone https://github.com/tomchor/pynanigans.git
 cd pynanigans
 
 # Create and activate conda environment
@@ -52,7 +52,7 @@ To set up a development environment:
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/pynanigans.git
+git clone https://github.com/tomchor/pynanigans.git
 cd pynanigans
 ```
 
