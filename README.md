@@ -39,7 +39,7 @@ pip install -e .
 
 ## Supported output
 
-pynanigans reads the NetCDF files that Oceananigans' `NetCDFWriter` writes, with the dimension names it uses by default (`x_caa`, `x_faa`, ..., `z_aaf`). `open_simulation` builds the xgcm grid from the dimensions in the file: an axis for each axis that isn't flat, with the grid spacings in the file as metrics.
+pynanigans reads the NetCDF files that Oceananigans' `NetCDFWriter` writes, with the dimension names it uses by default (`x_caa`, `x_faa`, ..., `z_aaf`). `open_simulation` builds the xgcm grid from the file: an axis for each axis along which the file has dimensions, the grid spacings in the file as metrics, and the topology that the file records, which tells which axes are periodic. Passing `topology` overrides the file's, with a letter for each of x, y and z: `P` for periodic, `F` for flat and `N` for the others (bounded, open, ...), such as `open_simulation("output.nc", topology="PPN")`.
 
 The tests run against files that the latest release of Oceananigans writes (see `tests/make_netcdf.jl`), from:
 

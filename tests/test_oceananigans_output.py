@@ -16,7 +16,7 @@ from matplotlib.collections import QuadMesh
 from matplotlib.contour import QuadContourSet
 from matplotlib.image import AxesImage
 
-from pynanigans.grids import get_coords, get_grid, get_metrics
+from pynanigans.grids import get_coords, get_grid, get_metrics, read_topology
 from pynanigans.utils import biject, downsample, normalize_time_by, open_simulation
 
 # The size of the grids of make_netcdf.jl, their halo, and how many times the simulations write
@@ -516,6 +516,47 @@ def test_immersed_boundaries(open_case):
     _, boundary = open_case("ppn_immersed_boundary")
     assert boundary.mask.dims == ("z_aac", "y_aca", "x_caa")
     assert int(boundary.mask.sum()) > 0
+
+
+#####
+##### Topology
+#####
+
+def test_read_topology(case, oceananigans_output):
+    assert read_topology(oceananigans_output(case.filename)) == case.topology
+
+
+@pytest.mark.parametrize("case", WITH_TRACER, ids=ids(WITH_TRACER))
+def test_topology_from_the_file(case, oceananigans_output):
+    """Without a topology, open_simulation builds the grid it builds when given the topology in the file."""
+    path = oceananigans_output(case.filename)
+    from_file, ds = open_simulation(path, squeeze=False)
+    given, _ = open_simulation(path, topology=case.topology, squeeze=False)
+    for axis in case.axes:
+        xr.testing.assert_identical(from_file.interp(ds.c, axis), given.interp(ds.c, axis))
+    ds.close()
+
+
+def test_topology_given_wins(open_case, oceananigans_output):
+    """A topology given to open_simulation wins over the file's: here, x isn't periodic."""
+    grid, ds = open_simulation(oceananigans_output("ppn.nc"), topology="NPN", squeeze=False)
+    first_face = grid.interp(ds.c, "x").isel(x_faa=0)
+    neighbors = ds.c.isel(x_caa=[-1, 0]).mean("x_caa")
+    assert not np.allclose(first_face.values, neighbors.values)
+    ds.close()
+
+
+def test_file_without_topology(oceananigans_output, tmp_path):
+    """A file that doesn't say what its topology is, such as one written by xarray, gets the default, with a warning."""
+    rewritten = tmp_path / "rewritten.nc"
+    with xr.open_dataset(oceananigans_output("nnn.nc")) as ds:
+        ds.to_netcdf(rewritten)
+
+    assert read_topology(rewritten) is None
+    with pytest.warns(UserWarning, match="topology"):
+        grid, ds = open_simulation(rewritten, squeeze=False)
+    assert grid.axes["x"].coords == {"center": "x_caa", "outer": "x_faa"}  # the faces still come from the sizes
+    ds.close()
 
 
 #####

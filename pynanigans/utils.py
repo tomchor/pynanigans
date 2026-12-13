@@ -142,11 +142,12 @@ def open_simulation(fname,
                     squeeze=True,
                     verbose=False,
                     unique=True,
-                    topology="PPN", **kwargs):
+                    topology=None, **kwargs):
     """
     Opens a NetCDF file, returning an xarray.Dataset and a xgcm.Grid.
 
     `kwargs` are passed to `xarray.open_dataset()` and `grid_kwargs` are passed to `pynanigans.get_grid()`.
+    The topology of the grid is read from the file unless `topology` is given (see `get_grid`).
     """
     if grid_kwargs is None:
         grid_kwargs = dict()

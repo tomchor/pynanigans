@@ -2,7 +2,7 @@ import pytest
 import xarray as xr
 import numpy as np
 from pynanigans.utils import open_simulation
-from pynanigans.grids import get_coords, get_metrics, get_grid
+from pynanigans.grids import get_coords, get_metrics, get_grid, read_topology, topology_letter, _split_tuple
 from pynanigans.dimensions import Dimension, parse_dimension
 import os
 
@@ -38,6 +38,17 @@ def test_get_coords_from_dimensions():
     ds = xr.Dataset(coords=dict(z_aac=np.arange(3.0), z_aaf=np.arange(6.0)))
     with pytest.raises(ValueError, match="can't be the faces and the centers"):
         get_coords(ds=ds)
+
+@pytest.mark.parametrize("printed, topology", [("(Periodic, Periodic, Bounded)", "PPN"),
+                                               ("(Periodic, Flat, Bounded)", "PFN"),
+                                               ("(Flat, Flat, Bounded)", "FFN"),
+                                               ("(Oceananigans.Grids.TwoSided{Open, Open}, Oceananigans.Grids.TwoSided{Open, Open}, Bounded)", "NNN"),
+                                               ("(Oceananigans.Grids.Periodic, Oceananigans.Grids.TwoSided{Closed, CenterFolded}, Bounded)", "PNN")])
+def test_topology_letters(printed, topology):
+    assert "".join(topology_letter(element) for element in _split_tuple(printed)) == topology
+
+def test_read_topology_of_legacy_output():
+    assert read_topology(os.path.join(os.path.dirname(__file__), "legacy", "uvw_v0.96.26.nc")) == "PPN"
 
 def test_get_metrics():
     # Create a test dataset
