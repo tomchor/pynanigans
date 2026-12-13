@@ -146,11 +146,14 @@ def get_grid(ds, coords=None, metrics=None, topology="PPN", **kwargs):
     if "autoparse_metadata" in grid_parameters:
         kwargs.setdefault("autoparse_metadata", False)
 
-    # xgcm 0.10 replaced `periodic` with `padding`: "periodic" for the periodic dimensions and
-    # "fill" for the others, which is what a dimension left out of `periodic` got before.
+    # The periodic dimensions are padded by wrapping around, and the others with a fill value.
+    # xgcm 0.10 takes that as `padding`. Before, it took `periodic` and `boundary`, and padded a
+    # dimension left out of `periodic` by wrapping around too, unless `boundary` said otherwise.
+    padding = { dim : ("periodic" if dim in periodic else "fill") for dim in coords }
     if "padding" in grid_parameters:
-        kwargs.setdefault("padding", { dim : ("periodic" if dim in periodic else "fill") for dim in coords })
+        kwargs.setdefault("padding", padding)
     else:
         kwargs.setdefault("periodic", periodic)
+        kwargs.setdefault("boundary", padding)
 
     return xg.Grid(ds, coords=coords, metrics=metrics, **kwargs)

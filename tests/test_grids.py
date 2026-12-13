@@ -74,21 +74,24 @@ def test_get_grid_arguments_by_xgcm_version(monkeypatch):
         "xgcm 0.9: still `periodic`, and it parses the dataset's metadata unless told not to"
         def __init__(self, ds, check_dims=True, periodic=True, coords=None, metrics=None, boundary=None,
                      autoparse_metadata=True):
-            self.arguments = dict(periodic=periodic, coords=coords, autoparse_metadata=autoparse_metadata)
+            self.arguments = dict(periodic=periodic, coords=coords, boundary=boundary, autoparse_metadata=autoparse_metadata)
 
     class Grid010:
         "xgcm 0.10: `padding` instead of `periodic`"
         def __init__(self, ds, coords=None, padding=None, metrics=None, autoparse_metadata=True, **kwargs):
             self.arguments = dict(padding=padding, coords=coords, autoparse_metadata=autoparse_metadata, **kwargs)
 
+    # Before 0.10, a dimension left out of `periodic` wraps around too, unless `boundary` says otherwise
     monkeypatch.setattr(xgcm, "Grid", GridBefore09)
     arguments = get_grid(None, topology="PPN").arguments
     assert arguments["periodic"] == ["x", "y"]
+    assert arguments["boundary"] == {"x": "periodic", "y": "periodic", "z": "fill"}
     assert arguments["coords"] == get_coords("PPN")
 
     monkeypatch.setattr(xgcm, "Grid", Grid09)
     arguments = get_grid(None, topology="PPN").arguments
     assert arguments["periodic"] == ["x", "y"]
+    assert arguments["boundary"] == {"x": "periodic", "y": "periodic", "z": "fill"}
     assert arguments["autoparse_metadata"] is False
 
     monkeypatch.setattr(xgcm, "Grid", Grid010)

@@ -208,11 +208,16 @@ def test_diff_and_interp_move_between_centers_and_faces(case, simulation):
                 assert center in at_centers.dims and face not in at_centers.dims
                 assert at_centers.sizes[center] == case.sizes[center]
 
-        # Along a periodic axis, the first face lies between the last cell and the first one
+        # Along a periodic axis, and only there, the first face lies between the last cell and the first one
+        first_face = grid.interp(ds.c, axis).isel({face: 0})
+        wrapped_around = ds.c.isel({center: [-1, 0]}).mean(center)
         if case.periodic(axis):
-            first_face = grid.interp(ds.c, axis).isel({face: 0})
-            neighbors = ds.c.isel({center: [-1, 0]}).mean(center)
-            np.testing.assert_allclose(first_face.values, neighbors.values, rtol=1e-6)
+            np.testing.assert_allclose(first_face.values, wrapped_around.values, rtol=1e-6)
+        else:
+            # (Where the last cell holds zero, as in the outer halo cells, wrapping around changes nothing)
+            last_cell_not_zero = (ds.c.isel({center: -1}) != 0).values
+            if last_cell_not_zero.any():
+                assert not np.allclose(first_face.values[last_cell_not_zero], wrapped_around.values[last_cell_not_zero])
 
 
 #####
