@@ -437,7 +437,7 @@ def test_particles(open_case):
 
 def test_function_outputs(open_case):
     """Outputs of functions have the dimensions that the writer was given."""
-    _, ds = open_case("ppn_functions")
+    _, ds = open_case("ppn_functions", decode_timedelta=False)  # the time in seconds, with any xarray
     assert ds.scalar.dims == ("time",)
     assert ds.profile.dims == ("time", "z_aac")
     assert ds.slice.dims == ("time", "y_aca", "x_caa")
