@@ -27,10 +27,16 @@ ds.u.isel(time=-1, y_aca=0).pn.plot(x="x", y="z")
 ds.b.isel(time=-1, y_aca=0).pn.plot.contourf(x="x", levels=20)
 
 # Selections and reductions too
-ds.u.pnsel(z=-10, method="nearest").pnmean("x")
+ds.u.pn.sel(z=-10, method="nearest").pn.mean("x")
 ```
 
-`da.pn.plot` is xarray's plotting, `da.plot`, with each dimension named after its coordinate: `x` for `x_caa` and `x_faa`, and so on. It takes the same arguments and has the same methods (`contourf`, `pcolormesh`, `line`, ...), in the way `da.hvplot` offers hvplot's plotting. The methods that came before it, `pnplot`, `pnpcolormesh`, `pncontour`, `pncontourf` and `pnimshow`, still work, and warn that `da.pn.plot` replaces them.
+`da.pn` holds pynanigans' functions, in the way `da.hvplot` holds hvplot's. They take the coordinate each dimension is along rather than its name in the file: `x` for `x_caa` and `x_faa`, and so on.
+
+- `da.pn.plot` is xarray's plotting, `da.plot`, with each dimension named after its coordinate. It takes the same arguments and has the same methods (`contourf`, `pcolormesh`, `line`, ...).
+- `da.pn.sel`, `isel`, `diff`, `differentiate`, `integrate` and the reductions `mean`, `sum`, `std`, `var`, `max`, `min` and `median` are xarray's, and take the same arguments, with coordinates for dimensions. They rename only the dimensions they are given, so that the others keep the names the xgcm grid knows them by.
+- `da.pn.biject` renames the dimensions after their coordinates, `da.pn.chunk` chunks in time, and `da.pn.downsample`, `da.pn.normalize_time_by` and `da.pn.regular_indef_integrate` are the functions of the same names.
+
+Datasets have the same `ds.pn`, without plotting. The functions and methods that came before the accessor (`pnplot`, `pnsel`, `pnmean`, `pnchunk`, `da.biject()`, ...) still work, and warn that the accessor replaces them.
 
 ## Supported output
 
@@ -47,7 +53,7 @@ The tests run against files that the latest release of Oceananigans writes (see 
 - Lagrangian particles, outputs of functions, time averages (`AveragedTimeInterval`) and split files,
 - Float32 and Float64 output, and clocks that count seconds or keep dates.
 
-`biject`, `pnsel` and the other pn functions take the coordinate a dimension is named after: `x`, `y` and `z`, or `λ`, `φ` and `r`.
+`biject` and the functions of `da.pn` take the coordinate a dimension is named after: `x`, `y` and `z`, or `λ`, `φ` and `r`.
 
 xgcm computes what Oceananigans computes, with these exceptions:
 
