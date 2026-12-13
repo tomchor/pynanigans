@@ -133,3 +133,6 @@ dmypy.json
 
 # Julia stuff
 */Manifest.toml
+
+# Output of Oceananigans that tests/make_netcdf.jl writes for the tests
+tests/data/

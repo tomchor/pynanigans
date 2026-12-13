@@ -40,6 +40,22 @@ def test_normalize_time_by():
     assert result.time.dtype == 'float64'
     assert result.time.attrs['units'] == 'seconds'
 
+@pytest.mark.parametrize("time", [np.arange(0, 600, 60).astype("timedelta64[s]"),   # timedeltas of any resolution
+                                  np.arange(0, 600, 60).astype("timedelta64[ms]") * 1000,
+                                  np.arange(0, 600, 60, dtype=np.float32),            # seconds, undecoded
+                                  np.arange(0, 600, 60, dtype=np.int64)])
+def test_normalize_time_by_types_of_time(time):
+    u = xr.DataArray(np.random.rand(10), dims="time", coords=dict(time=time))
+    result = normalize_time_by(u, seconds=60, new_units="minutes")
+    np.testing.assert_allclose(result.time.values, np.arange(10))
+    assert result.time.dtype == np.float64
+    assert result.time.attrs == dict(units="minutes")
+
+def test_normalize_time_by_unknown_type():
+    u = xr.DataArray(np.random.rand(3), dims="time", coords=dict(time=["a", "b", "c"]))
+    with pytest.raises(TypeError):
+        normalize_time_by(u)
+
 def test_downsample():
     # Create a test dataset
     data = np.random.rand(100, 100)
@@ -74,7 +90,15 @@ def test_pnchunk():
         coords=coords
     )
 
-    # Test chunking
-    result = pnchunk(ds.u, maxsize_4d=1000)
-    result = pnchunk(ds, maxsize_4d=1000)
-    assert any(result.chunks)
+    # Test chunking: 10 times of 10³ points each in a chunk
+    result = pnchunk(ds.u, maxsize_4d=10_000)
+    assert result.chunks[0] == (10,) * 10
+
+    # A Dataset is chunked as a whole, by chunks the size of which its variable `u` sets
+    ds["v"] = 2 * ds.u
+    result = pnchunk(ds, maxsize_4d=10_000)
+    assert isinstance(result, xr.Dataset)
+    assert result.u.chunks[0] == result.v.chunks[0] == (10,) * 10
+
+    # Never less than one time in a chunk
+    assert pnchunk(ds.u, maxsize_4d=1).chunks[0] == (1,) * 100

@@ -40,16 +40,21 @@ def regular_indef_integrate(f, dim):
 
 def normalize_time_by(darray, seconds=1, new_units="seconds"):
     """
-    Converts the time dimension (a timedelta[ns] object by default) into a np.float64
-    object while normalizing it by number of seconds `seconds`.
+    Converts the time dimension into floats, in units of `seconds` seconds.
+
+    The time can be timedeltas, of any resolution, or numbers of seconds. Recent versions of
+    xarray read the time of Oceananigans' output as seconds; older ones, or
+    `decode_timedelta=True`, as timedeltas.
     """
     import numpy as np
-    if darray.time.dtype == "<m8[ns]": # timedelta[ns]
-        darray = darray.assign_coords(time = darray.time.astype(np.float64)/1e9/seconds) # From timedelta[ns] to seconds
-    elif darray.time.dtype == "float64":
-        darray = darray.assign_coords(time = darray.time.astype(np.float64)/seconds) # From timedelta[ns] to seconds
+    time = darray.time.variable
+    if np.issubdtype(time.dtype, np.timedelta64):
+        time = time / np.timedelta64(1, "s")
+    elif np.issubdtype(time.dtype, np.number):
+        time = time.astype(np.float64)
     else:
-        raise(TypeError("Unknown type for time"))
+        raise TypeError(f"Unknown type for time: {time.dtype}")
+    darray = darray.assign_coords(time = time / seconds)
     darray.time.attrs = dict(units=new_units)
     return darray
 
@@ -76,11 +81,13 @@ def pnchunk(darray, maxsize_4d=1000**2, sample_var="u", round_func=round, **kwar
     around `maxsize_4d`. The default `maxsize_4d=1000**2` comes from
     xarray's rule of thumb for chunking:
     http://xarray.pydata.org/en/stable/dask.html#chunking-and-performance
+
+    For a Dataset, the size of the chunks is set by its variable `sample_var`, and every
+    variable is chunked.
     """
-    if type(darray) == xr.Dataset:
-        darray = darray[sample_var]
-    chunk_number = darray.size / maxsize_4d
-    chunk_size = int(round_func(len(darray.time) / chunk_number))
+    sample = darray[sample_var] if isinstance(darray, xr.Dataset) else darray
+    chunk_number = sample.size / maxsize_4d
+    chunk_size = max(1, int(round_func(len(sample.time) / chunk_number)))
     return darray.chunk(dict(time=chunk_size))
 xr.DataArray.pnchunk = pnchunk
 xr.Dataset.pnchunk = pnchunk
@@ -122,7 +129,7 @@ xr.Dataset.pn{funcname} = pn{funcname}'''
 
 
 def open_simulation(fname,
-                    grid_kwargs=dict(),
+                    grid_kwargs=None,
                     load=False,
                     squeeze=True,
                     verbose=False,
@@ -133,6 +140,8 @@ def open_simulation(fname,
 
     `kwargs` are passed to `xarray.open_dataset()` and `grid_kwargs` are passed to `pynanigans.get_grid()`.
     """
+    if grid_kwargs is None:
+        grid_kwargs = dict()
 
     #+++ Open dataset and create grid before squeezing
     if load:
@@ -142,16 +151,17 @@ def open_simulation(fname,
     grid_ds = get_grid(ds, topology=topology, **grid_kwargs)
     #---
 
-    #+++ Squeeze?
-    if squeeze: ds = ds.squeeze()
-    #---
-
-    #+++ Returning only unique times. Useful if simulation was restarted and there's overlap in time
-    if unique:
+    #+++ Returning only unique times. Useful if simulation was restarted and there's overlap in time.
+    # (Before squeezing, which takes away the time dimension of a file with a single time.)
+    if unique and "time" in ds.dims:
         import numpy as np
         _, index = np.unique(ds["time"], return_index=True)
         if verbose and (len(index)!=len(ds.time)): print("Cleaning non-unique indices")
         ds = ds.isel(time=index)
+    #---
+
+    #+++ Squeeze?
+    if squeeze: ds = ds.squeeze()
     #---
 
     return grid_ds, ds

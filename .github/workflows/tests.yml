@@ -5,29 +5,99 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  # Weekly, so that a new release of Oceananigans is tested without waiting for a push
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
 
 jobs:
+  oceananigans-output:
+    name: Oceananigans output
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Find the latest release of Oceananigans
+      id: oceananigans
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/Versions.toml" \
+          https://raw.githubusercontent.com/JuliaRegistries/General/master/O/Oceananigans/Versions.toml
+        version=$(python3 -c '
+        import sys, tomllib
+        with open(sys.argv[1], "rb") as file:
+            versions = [version for version, info in tomllib.load(file).items() if not info.get("yanked", False)]
+        print(max(versions, key=lambda version: tuple(int(n) for n in version.split("."))))
+        ' "$RUNNER_TEMP/Versions.toml")
+        echo "Oceananigans v$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    # The files change only with Oceananigans or with the script that writes them
+    - name: Restore the output files
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: tests/data
+        key: oceananigans-output-${{ steps.oceananigans.outputs.version }}-${{ hashFiles('tests/make_netcdf.jl', 'tests/Project.toml') }}
+
+    - uses: julia-actions/setup-julia@v3
+      if: steps.cache.outputs.cache-hit != 'true'
+      with:
+        version: "1"
+
+    - uses: julia-actions/cache@v3
+      if: steps.cache.outputs.cache-hit != 'true'
+
+    - name: Write the output files
+      if: steps.cache.outputs.cache-hit != 'true'
+      run: |
+        julia --project=tests -e 'using Pkg; Pkg.add(name="Oceananigans", version="${{ steps.oceananigans.outputs.version }}")'
+        julia --project=tests tests/make_netcdf.jl
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: oceananigans-output
+        path: tests/data
+        if-no-files-found: error
+
   test:
+    name: test (Python ${{ matrix.python-version }}, xgcm ${{ matrix.xgcm }})
+    needs: oceananigans-output
     runs-on: ubuntu-latest
     strategy:
-      # Let every Python version finish, so that one failure doesn't hide the others
+      # Let every job finish, so that one failure doesn't hide the others
       fail-fast: false
       matrix:
         # ubuntu-latest (26.04) no longer offers Python 3.9
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+        xgcm: ["latest"]
+        include:
+          # get_grid passes different arguments to xgcm before 0.9, at 0.9 and from 0.10 on
+          - python-version: "3.12"
+            xgcm: "0.8.1"
+          - python-version: "3.12"
+            xgcm: "0.9.0"
+    env:
+      # A test whose file is missing fails, rather than being skipped
+      PYNANIGANS_REQUIRE_OUTPUT: "1"
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v7
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: oceananigans-output
+        path: tests/data
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v2
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
 
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install pytest pytest-cov xarray netcdf4
+        if [ "${{ matrix.xgcm }}" = latest ]; then xgcm=xgcm; else xgcm="xgcm==${{ matrix.xgcm }}"; fi
+        pip install pytest pytest-cov xarray netcdf4 dask "$xgcm"
         pip install -e .
 
     - name: Run tests
@@ -44,7 +114,7 @@ jobs:
         "$RUNNER_TEMP/regular/bin/python" -c "import pynanigans; print(pynanigans.__version__)"
 
     - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7
       with:
         files: ./coverage.xml
         fail_ci_if_error: false

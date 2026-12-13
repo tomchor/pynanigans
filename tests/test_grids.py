@@ -81,8 +81,9 @@ def test_get_grid_arguments_by_xgcm_version(monkeypatch):
     assert get_grid(None, topology="PPN", padding="extend").arguments["padding"] == "extend"
 
 def test_read_uvw_nc():
-    # Get the path to the test data file
-    test_data_path = os.path.join(os.path.dirname(__file__), "uvw.nc")
+    # A file in the format of an older Oceananigans, v0.96.26, which still has to open.
+    # (test_oceananigans_output.py tests the output of the latest version.)
+    test_data_path = os.path.join(os.path.dirname(__file__), "legacy", "uvw_v0.96.26.nc")
 
     # Read the netCDF file
     grid, ds = open_simulation(test_data_path, topology="PPN", decode_times=False)
