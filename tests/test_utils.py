@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from pynanigans.utils import biject, downsample, normalize_time_by, pnchunk, regular_indef_integrate
+from pynanigans.utils import biject, chunk_in_time, downsample, normalize_time_by, regular_indef_integrate
 
 
 def test_biject(make_dataset):
@@ -21,28 +21,18 @@ def test_biject_windowed_and_other_dimensions():
     assert biject(u, "y").dims == ("time", "z_aac_2", "y", "particle_id")
 
 
-def test_surjection_is_a_keyword():
-    """A dict passed to a pn function positionally, as to xarray's sel, is an error rather than a surjection"""
+def test_biject_with_a_surjection():
     u = xr.DataArray(np.arange(4.0), dims="x_caa", coords=dict(x_caa=np.arange(4.0)))
-    with pytest.raises(TypeError):
-        u.pnsel({"x": 1.0})
-
-    # An explicit surjection is still taken
-    assert float(u.pnsel(x=1.0, surjection={"x_caa": "x"})) == 1.0
     assert biject(u, surjection={"x_caa": "east"}).dims == ("east",)
 
 
-def test_pn_functions_are_named(make_dataset):
-    """The pn functions are methods of DataArrays and Datasets, with the names and docstrings of functions"""
-    for name in ("sel", "isel", "diff", "differentiate", "sum", "integrate", "mean", "std", "var", "max", "min", "median"):
+def test_deprecated_pn_functions_are_methods():
+    """The deprecated pn functions are still methods of DataArrays and Datasets, with the names of functions"""
+    for name in ("chunk", "sel", "isel", "diff", "differentiate", "sum", "integrate", "mean", "std", "var", "max", "min", "median"):
         method = getattr(xr.DataArray, "pn" + name)
         assert method is getattr(xr.Dataset, "pn" + name)
         assert method.__name__ == "pn" + name
-        assert f"`{name}()`" in method.__doc__
-
-    u = make_dataset(x_caa=10, z_aac=6).u
-    np.testing.assert_allclose(u.pnmean("x").values, u.mean("x_caa").values)
-    np.testing.assert_allclose(u.pnmean().values, u.mean().values)
+        assert f"`darray.pn.{name}(...)`" in method.__doc__
 
 
 def test_regular_indef_integrate():
@@ -82,18 +72,18 @@ def test_downsample(make_dataset):
     assert len(result.y_aca) == 50
 
 
-def test_pnchunk(make_dataset):
+def test_chunk_in_time(make_dataset):
     ds = make_dataset(time=np.arange(100).astype("timedelta64[ns]"), x_caa=10, y_aca=10, z_aac=10)
 
     # 10 times of 10³ points each in a chunk
-    result = pnchunk(ds.u, maxsize_4d=10_000)
+    result = chunk_in_time(ds.u, maxsize_4d=10_000)
     assert result.chunks[0] == (10,) * 10
 
     # A Dataset is chunked as a whole, by chunks the size of which its variable `u` sets
     ds["v"] = 2 * ds.u
-    result = pnchunk(ds, maxsize_4d=10_000)
+    result = chunk_in_time(ds, maxsize_4d=10_000)
     assert isinstance(result, xr.Dataset)
     assert result.u.chunks[0] == result.v.chunks[0] == (10,) * 10
 
     # Never less than one time in a chunk
-    assert pnchunk(ds.u, maxsize_4d=1).chunks[0] == (1,) * 100
+    assert chunk_in_time(ds.u, maxsize_4d=1).chunks[0] == (1,) * 100

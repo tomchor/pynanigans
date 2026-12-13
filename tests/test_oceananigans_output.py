@@ -314,7 +314,7 @@ def test_metrics(name, spacings, oceananigans_output):
 
 @pytest.mark.parametrize("case", WITH_DIAGNOSTICS, ids=ids(WITH_DIAGNOSTICS))
 def test_pn_functions_match_xarray(case, simulation):
-    """The pn functions do what xarray does, given the coordinate of a dimension rather than its name."""
+    """The accessor's functions do what xarray does, given the coordinate of a dimension rather than its name."""
     _, ds = simulation
     u = ds.u
 
@@ -324,19 +324,19 @@ def test_pn_functions_match_xarray(case, simulation):
         np.testing.assert_array_equal(biject(u)[coordinate].values, u[dim].values)
 
         value = float(u[dim][-1])
-        np.testing.assert_array_equal(u.pnsel(**{coordinate: value}).values, u.sel({dim: value}).values)
-        np.testing.assert_array_equal(u.pnsel(**{coordinate: value + 1e-3}, method="nearest").values, u.sel({dim: value}).values)
-        np.testing.assert_array_equal(u.pnisel(**{coordinate: 0}).values, u.isel({dim: 0}).values)
-        np.testing.assert_array_equal(u.pndiff(dim=coordinate).values, u.diff(dim).values)
-        np.testing.assert_allclose(u.pndifferentiate(coord=coordinate).values, u.differentiate(dim).values)
-        np.testing.assert_allclose(u.pnintegrate(coordinate).values, u.integrate(dim).values)
+        np.testing.assert_array_equal(u.pn.sel({coordinate: value}).values, u.sel({dim: value}).values)
+        np.testing.assert_array_equal(u.pn.sel({coordinate: value + 1e-3}, method="nearest").values, u.sel({dim: value}).values)
+        np.testing.assert_array_equal(u.pn.isel({coordinate: 0}).values, u.isel({dim: 0}).values)
+        np.testing.assert_array_equal(u.pn.diff(coordinate).values, u.diff(dim).values)
+        np.testing.assert_allclose(u.pn.differentiate(coordinate).values, u.differentiate(dim).values)
+        np.testing.assert_allclose(u.pn.integrate(coordinate).values, u.integrate(dim).values)
 
         for function in ("mean", "sum", "std", "var", "max", "min", "median"):
-            np.testing.assert_allclose(getattr(u, "pn" + function)(coordinate).values, getattr(u, function)(dim).values)
+            np.testing.assert_allclose(getattr(u.pn, function)(coordinate).values, getattr(u, function)(dim).values)
 
     coordinates = tuple(case.coordinate(axis) for axis in case.axes)
     dims = [ dim for dim in u.dims if dim != "time" ]
-    np.testing.assert_allclose(u.pnmean(coordinates).values, u.mean(dims).values)
+    np.testing.assert_allclose(u.pn.mean(coordinates).values, u.mean(dims).values)
 
 
 @pytest.mark.parametrize("case", WITH_DIAGNOSTICS, ids=ids(WITH_DIAGNOSTICS))
@@ -374,10 +374,10 @@ def test_time_and_chunks(open_case):
     # Time in units of the time step of make_netcdf.jl, 0.01 seconds
     np.testing.assert_allclose(normalize_time_by(ds.c, seconds=0.01).time.values, [0, 1, 2])
 
-    chunked = ds.pnchunk(maxsize_4d=ds.u.size / 3)  # chunks of one time each
+    chunked = ds.pn.chunk(maxsize_4d=ds.u.size / 3)  # chunks of one time each
     assert isinstance(chunked, xr.Dataset)
     assert chunked.c.chunks[0] == (1, 1, 1)
-    assert ds.c.pnchunk(maxsize_4d=ds.c.size / 3).chunks[0] == (1, 1, 1)
+    assert ds.c.pn.chunk(maxsize_4d=ds.c.size / 3).chunks[0] == (1, 1, 1)
 
     assert downsample(ds.c, x_caa=4).sizes["x_caa"] == 4
 
@@ -482,8 +482,8 @@ def test_windowed_fields(open_case):
     np.testing.assert_array_equal(windowed.u_window.values, ppn.u.isel(x_faa=slice(1, 5)).values)
 
     z = float(windowed.z_aac_2[0])
-    np.testing.assert_array_equal(windowed.c_window.pnsel(z=z).values, ppn.c.sel(z_aac=z).values)
-    np.testing.assert_allclose(windowed.u_window.pnmean("x").values, ppn.u.isel(x_faa=slice(1, 5)).mean("x_faa").values)
+    np.testing.assert_array_equal(windowed.c_window.pn.sel(z=z).values, ppn.c.sel(z_aac=z).values)
+    np.testing.assert_allclose(windowed.u_window.pn.mean("x").values, ppn.u.isel(x_faa=slice(1, 5)).mean("x_faa").values)
 
 
 def test_particles(open_case):

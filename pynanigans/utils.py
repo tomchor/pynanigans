@@ -1,13 +1,15 @@
 import numpy as np
 import xarray as xr
 
+from ._deprecation import warn_replaced
 from .dimensions import physical_names
 from .grids import get_grid
 
-__all__ = ["surjection", "biject", "regular_indef_integrate", "normalize_time_by", "downsample", "pnchunk",
-           "pnsel", "pnisel", "pndiff", "pndifferentiate",
-           "pnsum", "pnintegrate", "pnmean", "pnstd", "pnvar", "pnmax", "pnmin", "pnmedian",
-           "open_simulation"]
+__all__ = ["surjection", "biject", "regular_indef_integrate", "normalize_time_by", "downsample", "chunk_in_time",
+           "open_simulation",
+           # Deprecated: the pn accessor replaces them (da.pn.sel, ...)
+           "pnchunk", "pnsel", "pnisel", "pndiff", "pndifferentiate",
+           "pnsum", "pnintegrate", "pnmean", "pnstd", "pnvar", "pnmax", "pnmin", "pnmedian"]
 
 # The physical dimension of each dimension of a grid's cells. `biject` and the pn functions
 # take such a mapping as `surjection`, and by default build it from the names of the
@@ -39,7 +41,13 @@ def biject(darray, *args, surjection=None):
     else:
         bijection = { da_dim : dim for da_dim, dim in surjection.items() if da_dim in da_dims }
     return darray.rename(bijection)
-xr.DataArray.biject = biject
+
+
+def _biject_method(darray, *args, surjection=None):
+    """Deprecated: use `darray.pn.biject(...)`, or the function `pynanigans.biject(darray, ...)`."""
+    warn_replaced("DataArray.biject", "DataArray.pn.biject")
+    return biject(darray, *args, surjection=surjection)
+xr.DataArray.biject = _biject_method
 
 
 def regular_indef_integrate(f, dim):
@@ -86,7 +94,7 @@ def downsample(darray, round_func=round, **dim_limits):
     return darray
 
 
-def pnchunk(darray, maxsize_4d=1000**2, sample_var="u", round_func=round):
+def chunk_in_time(darray, maxsize_4d=1000**2, sample_var="u", round_func=round):
     """ Chunk `darray` in time while keeping each chunk's size roughly
     around `maxsize_4d`. The default `maxsize_4d=1000**2` comes from
     xarray's rule of thumb for chunking:
@@ -99,61 +107,41 @@ def pnchunk(darray, maxsize_4d=1000**2, sample_var="u", round_func=round):
     chunk_number = sample.size / maxsize_4d
     chunk_size = max(1, int(round_func(len(sample.time) / chunk_number)))
     return darray.chunk(dict(time=chunk_size))
-xr.DataArray.pnchunk = pnchunk
-xr.Dataset.pnchunk = pnchunk
 
 
 #####
-##### xarray's selections and reductions, with each dimension named after its coordinate
+##### The pn functions, which the pn accessor replaces: `da.pnsel(...)` is `da.pn.sel(...)`
 #####
 
-def _selection(name):
-    """The pn version of xarray's method `name`, which takes the dimensions as keyword arguments (sel, isel, ...)"""
-    def pn_function(darray, *, surjection=None, **kwargs):
-        if surjection is None:
-            surjection = physical_names(darray.dims)
-        dims = [ dim for dim in kwargs.keys() if dim in surjection.values() ]
-        return getattr(biject(darray, *dims, surjection=surjection), name)(**kwargs)
-    return _named(pn_function, name)
+def _replaced_by_accessor(name, method):
+    """The deprecated function and method `pn{name}`, which warns and calls the accessor's `method`."""
+    def pn_function(darray, *args, **kwargs):
+        kind = type(darray).__name__
+        warn_replaced(f"{kind}.pn{name}", f"{kind}.pn.{method}")
+        return getattr(darray.pn, method)(*args, **kwargs)
 
-
-def _reduction(name):
-    """The pn version of xarray's method `name`, which takes the dimensions as its first argument (mean, sum, ...)"""
-    def pn_function(darray, dim=None, *, surjection=None, **kwargs):
-        if dim is None: # biject() receives a list of dims; the reduction receives an iterable
-            bj_dims = ()
-        elif isinstance(dim, (tuple, list)):
-            bj_dims = dim
-        else:
-            bj_dims = [dim]
-        return getattr(biject(darray, *bj_dims, surjection=surjection), name)(dim, **kwargs)
-    return _named(pn_function, name)
-
-
-def _named(pn_function, name):
     pn_function.__name__ = pn_function.__qualname__ = "pn" + name
-    pn_function.__doc__ = f"""
-    Bijects darray to change the names of the dimensions before calling
-    xarray's `{name}()` function
-    """
+    pn_function.__doc__ = f"Deprecated: use `darray.pn.{method}(...)`, which takes the same arguments."
     setattr(xr.DataArray, pn_function.__name__, pn_function)
     setattr(xr.Dataset, pn_function.__name__, pn_function)
     return pn_function
 
 
-pnsel = _selection("sel")
-pnisel = _selection("isel")
-pndiff = _selection("diff")
-pndifferentiate = _selection("differentiate")
+pnchunk = _replaced_by_accessor("chunk", "chunk")
 
-pnsum = _reduction("sum")
-pnintegrate = _reduction("integrate")
-pnmean = _reduction("mean")
-pnstd = _reduction("std")
-pnvar = _reduction("var")
-pnmax = _reduction("max")
-pnmin = _reduction("min")
-pnmedian = _reduction("median")
+pnsel = _replaced_by_accessor("sel", "sel")
+pnisel = _replaced_by_accessor("isel", "isel")
+pndiff = _replaced_by_accessor("diff", "diff")
+pndifferentiate = _replaced_by_accessor("differentiate", "differentiate")
+
+pnsum = _replaced_by_accessor("sum", "sum")
+pnintegrate = _replaced_by_accessor("integrate", "integrate")
+pnmean = _replaced_by_accessor("mean", "mean")
+pnstd = _replaced_by_accessor("std", "std")
+pnvar = _replaced_by_accessor("var", "var")
+pnmax = _replaced_by_accessor("max", "max")
+pnmin = _replaced_by_accessor("min", "min")
+pnmedian = _replaced_by_accessor("median", "median")
 
 
 def open_simulation(fname,

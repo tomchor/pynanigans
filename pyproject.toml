@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pynanigans"
-version = "0.3.0"
+version = "0.4.0"
 description = "A Python package for working with Oceananigans data"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -41,3 +41,5 @@ packages = ["pynanigans"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Using a deprecated function of pynanigans is an error, unless a test expects its warning
+filterwarnings = ["error:.*will be removed in a future version of pynanigans:FutureWarning"]
