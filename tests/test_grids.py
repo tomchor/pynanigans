@@ -2,7 +2,7 @@ import pytest
 import xarray as xr
 import numpy as np
 from pynanigans.utils import open_simulation
-from pynanigans.grids import get_coords, get_metrics, get_grid
+from pynanigans.grids import get_coords, get_metrics, get_grid, read_topology, topology_letter, _split_tuple
 from pynanigans.dimensions import Dimension, parse_dimension
 import os
 
@@ -39,6 +39,17 @@ def test_get_coords_from_dimensions():
     with pytest.raises(ValueError, match="can't be the faces and the centers"):
         get_coords(ds=ds)
 
+@pytest.mark.parametrize("printed, topology", [("(Periodic, Periodic, Bounded)", "PPN"),
+                                               ("(Periodic, Flat, Bounded)", "PFN"),
+                                               ("(Flat, Flat, Bounded)", "FFN"),
+                                               ("(Oceananigans.Grids.TwoSided{Open, Open}, Oceananigans.Grids.TwoSided{Open, Open}, Bounded)", "NNN"),
+                                               ("(Oceananigans.Grids.Periodic, Oceananigans.Grids.TwoSided{Closed, CenterFolded}, Bounded)", "PNN")])
+def test_topology_letters(printed, topology):
+    assert "".join(topology_letter(element) for element in _split_tuple(printed)) == topology
+
+def test_read_topology_of_legacy_output():
+    assert read_topology(os.path.join(os.path.dirname(__file__), "legacy", "uvw_v0.96.26.nc")) == "PPN"
+
 def test_get_metrics():
     # Create a test dataset
     data = np.random.rand(10, 10, 10)
@@ -74,21 +85,24 @@ def test_get_grid_arguments_by_xgcm_version(monkeypatch):
         "xgcm 0.9: still `periodic`, and it parses the dataset's metadata unless told not to"
         def __init__(self, ds, check_dims=True, periodic=True, coords=None, metrics=None, boundary=None,
                      autoparse_metadata=True):
-            self.arguments = dict(periodic=periodic, coords=coords, autoparse_metadata=autoparse_metadata)
+            self.arguments = dict(periodic=periodic, coords=coords, boundary=boundary, autoparse_metadata=autoparse_metadata)
 
     class Grid010:
         "xgcm 0.10: `padding` instead of `periodic`"
         def __init__(self, ds, coords=None, padding=None, metrics=None, autoparse_metadata=True, **kwargs):
             self.arguments = dict(padding=padding, coords=coords, autoparse_metadata=autoparse_metadata, **kwargs)
 
+    # Before 0.10, a dimension left out of `periodic` wraps around too, unless `boundary` says otherwise
     monkeypatch.setattr(xgcm, "Grid", GridBefore09)
     arguments = get_grid(None, topology="PPN").arguments
     assert arguments["periodic"] == ["x", "y"]
+    assert arguments["boundary"] == {"x": "periodic", "y": "periodic", "z": "fill"}
     assert arguments["coords"] == get_coords("PPN")
 
     monkeypatch.setattr(xgcm, "Grid", Grid09)
     arguments = get_grid(None, topology="PPN").arguments
     assert arguments["periodic"] == ["x", "y"]
+    assert arguments["boundary"] == {"x": "periodic", "y": "periodic", "z": "fill"}
     assert arguments["autoparse_metadata"] is False
 
     monkeypatch.setattr(xgcm, "Grid", Grid010)
