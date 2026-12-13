@@ -34,6 +34,7 @@ def get_metrics(coords):
 
 def get_grid(ds, coords=None, metrics=None, topology="PPN", **kwargs):
     """ Gets xgcm grid for ds """
+    import inspect
     import xgcm as xg
 
     if coords is None:
@@ -42,5 +43,19 @@ def get_grid(ds, coords=None, metrics=None, topology="PPN", **kwargs):
         metrics = get_metrics(coords)
 
     periodic = [ dim for (dim, top) in zip("xyz", topology) if top in "PF" ]
-    return xg.Grid(ds, coords=coords, metrics=metrics,
-                   periodic=periodic, **kwargs)
+    grid_parameters = inspect.signature(xg.Grid.__init__).parameters
+
+    # Since 0.9, xgcm also looks for the grid in the dataset's metadata, and refuses `coords`
+    # when it does (even if it finds nothing there). The coords here come from the names of
+    # the dimensions, so that parsing is turned off.
+    if "autoparse_metadata" in grid_parameters:
+        kwargs.setdefault("autoparse_metadata", False)
+
+    # xgcm 0.10 replaced `periodic` with `padding`: "periodic" for the periodic dimensions and
+    # "fill" for the others, which is what a dimension left out of `periodic` got before.
+    if "padding" in grid_parameters:
+        kwargs.setdefault("padding", { dim : ("periodic" if dim in periodic else "fill") for dim in coords })
+    else:
+        kwargs.setdefault("periodic", periodic)
+
+    return xg.Grid(ds, coords=coords, metrics=metrics, **kwargs)
