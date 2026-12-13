@@ -4,6 +4,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")  # plots are drawn without a display
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 import xarray as xr
 
@@ -45,6 +46,22 @@ def oceananigans_output_files():
     if not files:
         skip_or_fail(f"There is no output in {OUTPUT_DIR}. Write it with `{WRITE_OUTPUT}`.")
     return files
+
+
+@pytest.fixture(scope="session")
+def make_dataset():
+    """
+    Makes a Dataset with a variable `u` of random values on the dimensions given with their
+    lengths, such as `make_dataset(x_caa=10, z_aac=4)`, each with coordinates from 0 to 1,
+    and a first dimension `time` if given its values.
+    """
+    def make(time=None, **sizes):
+        coords = { dim : np.linspace(0, 1, n) for dim, n in sizes.items() }
+        if time is not None:
+            coords = dict(time=time) | coords
+        shape = [ len(values) for values in coords.values() ]
+        return xr.Dataset(data_vars=dict(u=(list(coords), np.random.rand(*shape))), coords=coords)
+    return make
 
 
 @pytest.fixture(autouse=True)

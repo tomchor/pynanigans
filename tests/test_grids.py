@@ -1,10 +1,12 @@
+import os
+
+import numpy as np
 import pytest
 import xarray as xr
-import numpy as np
-from pynanigans.utils import open_simulation
-from pynanigans.grids import get_coords, get_metrics, get_grid, read_topology, topology_letter, _split_tuple
+
 from pynanigans.dimensions import Dimension, parse_dimension
-import os
+from pynanigans.grids import get_coords, get_metrics, get_grid, read_topology, topology_letter, _split_tuple
+from pynanigans.utils import open_simulation
 
 def test_get_coords():
     # Test periodic coordinates
@@ -14,7 +16,7 @@ def test_get_coords():
     assert "z" in coords
     assert coords["x"]["left"] == "x_faa"
     assert coords["x"]["center"] == "x_caa"
-    
+
     # Test non-periodic coordinates
     coords = get_coords(topology="NNN")
     assert coords["x"]["outer"] == "x_faa"
@@ -51,20 +53,6 @@ def test_read_topology_of_legacy_output():
     assert read_topology(os.path.join(os.path.dirname(__file__), "legacy", "uvw_v0.96.26.nc")) == "PPN"
 
 def test_get_metrics():
-    # Create a test dataset
-    data = np.random.rand(10, 10, 10)
-    dims = ['x_caa', 'y_aca', 'z_aac']
-    coords = {
-        'x_caa': np.linspace(0, 1, 10),
-        'y_aca': np.linspace(0, 1, 10),
-        'z_aac': np.linspace(0, 1, 10)
-    }
-    ds = xr.Dataset(
-        data_vars={'u': (dims, data)},
-        coords=coords
-    )
-    
-    # Test metrics
     metrics = get_metrics(get_coords("PPP"))
     assert ('x',) in metrics
     assert ('y',) in metrics

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=45", "wheel", "tomli"]
+requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "pynanigans"
 version = "0.3.0"
 description = "A Python package for working with Oceananigans data"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
     {name = "Tomas Chor", email = "contact@tomaschor.xyz"}
@@ -23,7 +23,21 @@ dependencies = [
     "xarray",
     "xgcm",
     "matplotlib",
+    "netCDF4",  # Oceananigans writes NetCDF4 files, with groups
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+    "pytest-cov",
+    "dask",  # for pnchunk
 ]
 
 [project.urls]
-Homepage = "https://github.com/tomchor/pynanigans" 
+Homepage = "https://github.com/tomchor/pynanigans"
+
+[tool.setuptools]
+packages = ["pynanigans"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
