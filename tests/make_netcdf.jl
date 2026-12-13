@@ -10,7 +10,7 @@
 # integral), which the tests compare with what xgcm computes from the same fields.
 
 using Oceananigans
-using Oceananigans.Grids: topology
+using Oceananigans.Grids: topology, MutableVerticalDiscretization
 using NCDatasets
 using Dates: DateTime
 
@@ -22,13 +22,24 @@ const Nx, Ny, Nz = 8, 6, 4
 # Faces of a stretched coordinate between `a` and `b`, finer near both ends
 stretched_faces(a, b, N) = [a + (b - a) * (1 - cospi(i / N)) / 2 for i in 0:N]
 
-function set_initial_conditions!(model)
-    on_grid(f) = without_flat_coordinates(f, model.grid)
-    set!(model,
-         u = on_grid((x, y, z) -> 0.1 * cospi(2y) * (1 + z)),
-         v = on_grid((x, y, z) -> 0.1 * sinpi(2x)),
-         w = on_grid((x, y, z) -> 0.01 * sinpi(2x) * cospi(2y)),
-         c = on_grid((x, y, z) -> sinpi(2x) * cospi(2y) + x * y + z^2))
+# Initial conditions in a domain that spans (0, 1) in x and y and (-1, 0) in z
+u₀(x, y, z) = 0.1 * cospi(2y) * (1 + z)
+v₀(x, y, z) = 0.1 * sinpi(2x)
+w₀(x, y, z) = 0.01 * sinpi(2x) * cospi(2y)
+c₀(x, y, z) = sinpi(2x) * cospi(2y) + x * y + z^2
+
+# Sets the initial conditions, stretched over `domain`. A hydrostatic model computes w.
+function set_initial_conditions!(model; domain = ((0, 1), (0, 1), (-1, 0)))
+    (x₀, x₁), (y₀, y₁), (z₀, z₁) = domain
+    stretched(f) = (x, y, z) -> f((x - x₀) / (x₁ - x₀), (y - y₀) / (y₁ - y₀), (z - z₁) / (z₁ - z₀))
+    on_grid(f) = without_flat_coordinates(stretched(f), model.grid)
+
+    initial_conditions = (u = on_grid(u₀), v = on_grid(v₀), c = on_grid(c₀))
+    if model isa NonhydrostaticModel
+        initial_conditions = merge(initial_conditions, (; w = on_grid(w₀)))
+    end
+
+    set!(model; initial_conditions...)
     return nothing
 end
 
@@ -78,12 +89,12 @@ function fields_and_diagnostics(model)
 end
 
 """
-Runs a nonhydrostatic model on `grid` for two time steps, and writes the output of each
-writer in `writers`, a list of `case => function (model, filepath) -> writer`.
+Runs a `Model` on `grid` for two time steps, and writes the output of each writer in
+`writers`, a list of `case => function (model, filepath) -> writer`.
 """
-function simulate(grid, writers; model_kwargs...)
-    model = NonhydrostaticModel(grid; tracers = :c, model_kwargs...)
-    set_initial_conditions!(model)
+function simulate(grid, writers; Model = NonhydrostaticModel, domain = ((0, 1), (0, 1), (-1, 0)), model_kwargs...)
+    model = Model(grid; tracers = :c, model_kwargs...)
+    set_initial_conditions!(model; domain)
     simulation = Simulation(model; Δt = 1e-2, stop_iteration = 2, verbose = false)
 
     for (case, writer) in writers
@@ -238,8 +249,39 @@ function datetime()
              clock = Clock(time = DateTime(2020, 1, 1)))
 end
 
+# A regional LatitudeLongitudeGrid, with a stretched z
+function latlon()
+    longitude, latitude, z = (-10, 10), (20, 35), (-100, 0)
+    grid = LatitudeLongitudeGrid(; size = (Nx, Ny, Nz), longitude, latitude, z = stretched_faces(z..., Nz),
+                                 topology = (Bounded, Bounded, Bounded))
+    simulate(grid, ["latlon" => fields_writer]; Model = HydrostaticFreeSurfaceModel, domain = (longitude, latitude, z))
+end
+
+# A LatitudeLongitudeGrid around the globe, periodic in longitude, with its free surface
+function latlon_periodic()
+    longitude, latitude, z = (0, 360), (-60, 60), (-100, 0)
+    grid = LatitudeLongitudeGrid(; size = (Nx, Ny, Nz), longitude, latitude, z,
+                                 topology = (Periodic, Bounded, Bounded))
+    writer(model, filepath) = fields_writer(model, filepath;
+        outputs = merge(fields_and_diagnostics(model), (; η = model.free_surface.displacement)))
+    simulate(grid, ["latlon_periodic" => writer]; Model = HydrostaticFreeSurfaceModel, domain = (longitude, latitude, z))
+end
+
+# A vertical coordinate that moves with the free surface (z-star): the files hold the
+# reference coordinate r, which is the height where the free surface is at rest.
+function zstar()
+    grid = RectilinearGrid(size = (Nx, Ny, Nz),
+                           x = (0, 1), y = (0, 1), z = MutableVerticalDiscretization(stretched_faces(-1, 0, Nz)),
+                           topology = (Periodic, Periodic, Bounded))
+    writer(model, filepath) = fields_writer(model, filepath;
+        outputs = merge(fields_and_diagnostics(model), (; η = model.free_surface.displacement)))
+    simulate(grid, ["zstar" => writer]; Model = HydrostaticFreeSurfaceModel,
+             free_surface = SplitExplicitFreeSurface(grid; substeps = 10), vertical_coordinate = ZStarCoordinate())
+end
+
 const simulations = Dict("ppn" => ppn, "nnn" => nnn, "xz" => xz, "xy" => xy, "column" => column,
-                         "immersed_bottom" => immersed_bottom, "datetime" => datetime)
+                         "immersed_bottom" => immersed_bottom, "datetime" => datetime,
+                         "latlon" => latlon, "latlon_periodic" => latlon_periodic, "zstar" => zstar)
 
 #####
 ##### Write the files

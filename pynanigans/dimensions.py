@@ -6,12 +6,17 @@ letter per axis: `c` (cell centers), `f` (cell faces) or `a` (any: not this dime
 axis). So `x_caa` holds the cell centers in x, `y_afa` the cell faces in y and `z_aaf` the
 cell faces in z. A field that covers only part of an axis (a windowed field, such as the
 free surface) gets a dimension of its own, with a numbered suffix: `z_aaf_2`.
+
+The coordinates are x, y and z on a RectilinearGrid, and the longitude λ and the latitude φ
+on a LatitudeLongitudeGrid. With a vertical coordinate that moves with the free surface
+(z-star), the vertical dimensions hold the reference coordinate r, which is the height when
+the free surface is at rest.
 """
 import re
 from typing import NamedTuple, Optional
 
 # The axis of the grid along which each coordinate lies
-AXES = dict(x="x", y="y", z="z")
+AXES = dict(x="x", y="y", z="z", λ="x", φ="y", r="z")
 
 _NAME = re.compile(r"^(?P<coordinate>" + "|".join(AXES) + r")_(?P<location>[acf]{3})(?:_(?P<window>[0-9]+))?$")
 

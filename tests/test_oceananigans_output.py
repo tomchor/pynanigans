@@ -16,32 +16,32 @@ from matplotlib.collections import QuadMesh
 from matplotlib.contour import QuadContourSet
 from matplotlib.image import AxesImage
 
-from pynanigans.grids import get_grid
+from pynanigans.grids import get_coords, get_grid, get_metrics
 from pynanigans.utils import biject, downsample, normalize_time_by, open_simulation
 
 # The size of the grids of make_netcdf.jl, their halo, and how many times the simulations write
 Nx, Ny, Nz, H, Nt = 8, 6, 4, 3, 3
 
-# The names of the dimensions of cell centers and of cell faces along each axis
-CENTER = dict(x="x_caa", y="y_aca", z="z_aac")
-FACE = dict(x="x_faa", y="y_afa", z="z_aaf")
+# The location letters of the dimensions of cell centers and of cell faces along each axis
+LOCATIONS = dict(x=("caa", "faa"), y=("aca", "afa"), z=("aac", "aaf"))
 VELOCITY = dict(x="u", y="v", z="w")
 
 # Where a grid with an immersed boundary has faces between a fluid cell and an immersed one
 PERIPHERAL = dict(x="peripheral_nodes_fcc", y="peripheral_nodes_cfc", z="peripheral_nodes_ccf")
 
 
-def sizes(topology, Nt=Nt, halo=0, **others):
+def sizes(topology, coordinates="xyz", Nt=Nt, halo=0, **others):
     """
-    The lengths of the dimensions of the output of a grid with Nx×Ny×Nz cells and `topology`:
-    no dimension along a flat axis, and one face more than cells along a bounded one. `others`
-    adds or replaces dimensions.
+    The lengths of the dimensions of the output of a grid with Nx×Ny×Nz cells, `topology`
+    and `coordinates`: no dimension along a flat axis, and one face more than cells along a
+    bounded one. `others` adds or replaces dimensions.
     """
     lengths = dict(time=Nt)
-    for axis, N, letter in zip("xyz", (Nx, Ny, Nz), topology):
+    for axis, coordinate, N, letter in zip("xyz", coordinates, (Nx, Ny, Nz), topology):
         if letter != "F":
-            lengths[CENTER[axis]] = N + 2 * halo
-            lengths[FACE[axis]] = N + 2 * halo + (1 if letter == "N" else 0)
+            center, face = LOCATIONS[axis]
+            lengths[f"{coordinate}_{center}"] = N + 2 * halo
+            lengths[f"{coordinate}_{face}"] = N + 2 * halo + (1 if letter == "N" else 0)
     return lengths | others
 
 
@@ -53,10 +53,22 @@ class Case:
     sizes: dict    # the length of each dimension
     variables: tuple = ("u", "v", "w", "c")
     diagnostics: bool = False  # whether the file holds the quantities that Oceananigans computes from the fields
+    coordinates: str = "xyz"   # λφz on a LatitudeLongitudeGrid, and r rather than z with z-star
 
     @property
     def filename(self):
         return f"{self.name}.nc"
+
+    def coordinate(self, axis):
+        return self.coordinates["xyz".index(axis)]
+
+    def center(self, axis):
+        """The dimension of the cell centers along `axis`."""
+        return f"{self.coordinate(axis)}_{LOCATIONS[axis][0]}"
+
+    def face(self, axis):
+        """The dimension of the cell faces along `axis`."""
+        return f"{self.coordinate(axis)}_{LOCATIONS[axis][1]}"
 
     @property
     def axes(self):
@@ -87,6 +99,11 @@ CASES = [
     Case("ppn_split_part2", "PPN", sizes("PPN", Nt=1)),
     Case("ppn_immersed_boundary", "PPN", sizes("PPN"), variables=("u", "c", "mask")),
     Case("datetime", "PPN", sizes("PPN")),
+    Case("latlon", "NNN", sizes("NNN", "λφz"), coordinates="λφz", diagnostics=True),
+    Case("latlon_periodic", "PNN", sizes("PNN", "λφz", z_aaf_2=1), coordinates="λφz", diagnostics=True,
+         variables=("u", "v", "w", "c", "η")),
+    Case("zstar", "PPN", sizes("PPN", "xyr", r_aaf_2=1), coordinates="xyr", diagnostics=True,
+         variables=("u", "v", "w", "c", "η")),
 ]
 
 CASES_BY_NAME = { case.name : case for case in CASES }
@@ -151,9 +168,9 @@ def test_grid(case, simulation):
     assert sorted(grid.axes) == case.axes
 
     for axis in case.axes:
-        faces, centers = case.sizes[FACE[axis]], case.sizes[CENTER[axis]]
+        faces, centers = case.sizes[case.face(axis)], case.sizes[case.center(axis)]
         position = "outer" if faces == centers + 1 else "left"
-        assert grid.axes[axis].coords == {"center": CENTER[axis], position: FACE[axis]}
+        assert grid.axes[axis].coords == {"center": case.center(axis), position: case.face(axis)}
 
 
 def test_squeeze(case, oceananigans_output):
@@ -180,20 +197,21 @@ def test_diff_and_interp_move_between_centers_and_faces(case, simulation):
     grid, ds = simulation
 
     for axis in case.axes:
+        center, face = case.center(axis), case.face(axis)
         for operation in (grid.diff, grid.interp):
             at_faces = operation(ds.c, axis)
-            assert FACE[axis] in at_faces.dims and CENTER[axis] not in at_faces.dims
-            assert at_faces.sizes[FACE[axis]] == case.sizes[FACE[axis]]
+            assert face in at_faces.dims and center not in at_faces.dims
+            assert at_faces.sizes[face] == case.sizes[face]
 
             if VELOCITY[axis] in ds:
                 at_centers = operation(ds[VELOCITY[axis]], axis)
-                assert CENTER[axis] in at_centers.dims and FACE[axis] not in at_centers.dims
-                assert at_centers.sizes[CENTER[axis]] == case.sizes[CENTER[axis]]
+                assert center in at_centers.dims and face not in at_centers.dims
+                assert at_centers.sizes[center] == case.sizes[center]
 
         # Along a periodic axis, the first face lies between the last cell and the first one
         if case.periodic(axis):
-            first_face = grid.interp(ds.c, axis).isel({FACE[axis]: 0})
-            neighbors = ds.c.isel({CENTER[axis]: [-1, 0]}).mean(CENTER[axis])
+            first_face = grid.interp(ds.c, axis).isel({face: 0})
+            neighbors = ds.c.isel({center: [-1, 0]}).mean(center)
             np.testing.assert_allclose(first_face.values, neighbors.values, rtol=1e-6)
 
 
@@ -204,6 +222,19 @@ def test_diff_and_interp_move_between_centers_and_faces(case, simulation):
 def fluid(ds, field):
     """`field` in the fluid cells only, if `ds` is the output of a grid with an immersed boundary."""
     return field.where(ds.inactive_nodes_ccc == 0) if "inactive_nodes_ccc" in ds else field
+
+
+def spherical_area_ratio(ds):
+    """
+    On a LatitudeLongitudeGrid, Oceananigans' cell areas are the areas on the sphere, and
+    xgcm's are Δx Δy. With a uniform latitude spacing Δφ, the ratio of the two is the same in
+    every cell, 2 sin(Δφ/2) / Δφ ≈ 1 - Δφ²/24: averages agree, and integrals differ by it.
+    """
+    if "Δφ_aca" not in ds:
+        return 1
+    Δφ = np.deg2rad(ds["Δφ_aca"].values)
+    assert np.allclose(Δφ, Δφ[0]), "The latitude spacing isn't uniform"
+    return 2 * np.sin(Δφ[0] / 2) / Δφ[0]
 
 
 def computations(axes):
@@ -220,7 +251,7 @@ def computations(axes):
     if horizontal:
         computed["c_mean_h"] = lambda grid, ds: grid.average(fluid(ds, ds.c), horizontal)
 
-    computed["c_integral"] = lambda grid, ds: grid.integrate(ds.c, axes)
+    computed["c_integral"] = lambda grid, ds: grid.integrate(ds.c, axes) * spherical_area_ratio(ds)
     return computed
 
 
@@ -243,13 +274,33 @@ def test_xgcm_matches_oceananigans(case, name, simulation):
     # At the faces on a boundary that isn't periodic, xgcm pads with a fill value where
     # Oceananigans uses the boundary conditions, so only the interior faces can agree.
     for axis in case.axes:
-        if not case.periodic(axis) and FACE[axis] in expected.dims:
-            interior = {FACE[axis]: slice(1, -1)}
+        if not case.periodic(axis) and case.face(axis) in expected.dims:
+            interior = {case.face(axis): slice(1, -1)}
             computed, expected = computed.isel(interior), expected.isel(interior)
+
+    # With z-star, the file holds the grid at rest, which the grid has where the free surface
+    # is at rest: at the start
+    if "r" in case.coordinates:
+        computed, expected = computed.isel(time=[0]), expected.isel(time=[0])
 
     tolerance = 1e-5 if expected.dtype == np.float32 else 1e-10
     scale = float(abs(expected).max())
     xr.testing.assert_allclose(computed, expected, rtol=tolerance, atol=tolerance * scale)
+
+
+@pytest.mark.parametrize("name, spacings", [
+    ("ppn", dict(x={"Δx_caa", "Δx_faa"}, y={"Δy_aca", "Δy_afa"}, z={"Δz_aac", "Δz_aaf"})),
+    ("latlon", dict(x={"Δx_cca", "Δx_cfa", "Δx_fca", "Δx_ffa"}, y={"Δy_cca", "Δy_cfa", "Δy_fca", "Δy_ffa"}, z={"Δz_aac", "Δz_aaf"})),
+    ("zstar", dict(x={"Δx_caa", "Δx_faa"}, y={"Δy_aca", "Δy_afa"}, z={"Δr_aac", "Δr_aaf"})),
+])
+def test_metrics(name, spacings, oceananigans_output):
+    """
+    The metrics are the spacings in meters: on a LatitudeLongitudeGrid, Δx and Δy, which vary
+    with latitude, rather than the angles Δλ and Δφ, and with z-star the reference spacings Δr.
+    """
+    with xr.open_dataset(oceananigans_output(f"{name}.nc")) as ds:
+        metrics = get_metrics(get_coords(ds=ds), ds=ds)
+    assert { axes : set(names) for axes, names in metrics.items() } == { (axis,) : names for axis, names in spacings.items() }
 
 
 #####
@@ -263,22 +314,24 @@ def test_pn_functions_match_xarray(case, simulation):
     u = ds.u
 
     for axis in case.axes:
-        dim = next(dim for dim in u.dims if dim.startswith(axis + "_"))
-        np.testing.assert_array_equal(biject(u)[axis].values, u[dim].values)
+        coordinate = case.coordinate(axis)
+        dim = next(dim for dim in u.dims if dim.startswith(coordinate + "_"))
+        np.testing.assert_array_equal(biject(u)[coordinate].values, u[dim].values)
 
         value = float(u[dim][-1])
-        np.testing.assert_array_equal(u.pnsel(**{axis: value}).values, u.sel({dim: value}).values)
-        np.testing.assert_array_equal(u.pnsel(**{axis: value + 1e-3}, method="nearest").values, u.sel({dim: value}).values)
-        np.testing.assert_array_equal(u.pnisel(**{axis: 0}).values, u.isel({dim: 0}).values)
-        np.testing.assert_array_equal(u.pndiff(dim=axis).values, u.diff(dim).values)
-        np.testing.assert_allclose(u.pndifferentiate(coord=axis).values, u.differentiate(dim).values)
-        np.testing.assert_allclose(u.pnintegrate(axis).values, u.integrate(dim).values)
+        np.testing.assert_array_equal(u.pnsel(**{coordinate: value}).values, u.sel({dim: value}).values)
+        np.testing.assert_array_equal(u.pnsel(**{coordinate: value + 1e-3}, method="nearest").values, u.sel({dim: value}).values)
+        np.testing.assert_array_equal(u.pnisel(**{coordinate: 0}).values, u.isel({dim: 0}).values)
+        np.testing.assert_array_equal(u.pndiff(dim=coordinate).values, u.diff(dim).values)
+        np.testing.assert_allclose(u.pndifferentiate(coord=coordinate).values, u.differentiate(dim).values)
+        np.testing.assert_allclose(u.pnintegrate(coordinate).values, u.integrate(dim).values)
 
         for function in ("mean", "sum", "std", "var", "max", "min", "median"):
-            np.testing.assert_allclose(getattr(u, "pn" + function)(axis).values, getattr(u, function)(dim).values)
+            np.testing.assert_allclose(getattr(u, "pn" + function)(coordinate).values, getattr(u, function)(dim).values)
 
+    coordinates = tuple(case.coordinate(axis) for axis in case.axes)
     dims = [ dim for dim in u.dims if dim != "time" ]
-    np.testing.assert_allclose(u.pnmean(tuple(case.axes)).values, u.mean(dims).values)
+    np.testing.assert_allclose(u.pnmean(coordinates).values, u.mean(dims).values)
 
 
 @pytest.mark.parametrize("case", WITH_DIAGNOSTICS, ids=ids(WITH_DIAGNOSTICS))
@@ -291,9 +344,9 @@ def test_plots(case, simulation):
         np.testing.assert_array_equal(line.get_ydata(), ds.z_aac.values)
         return
 
-    if len(case.axes) == 3:
-        snapshot = snapshot.isel(z_aac=-1)
-    x, y = [ axis for axis in case.axes if CENTER[axis] in snapshot.dims ]
+    surface = { case.center("z"): -1 } if len(case.axes) == 3 else {}
+    snapshot = snapshot.isel(surface)
+    x, y = [ case.coordinate(axis) for axis in case.axes if case.center(axis) in snapshot.dims ]
 
     assert isinstance(snapshot.pnplot(x=x, y=y), QuadMesh)
     assert isinstance(snapshot.pnpcolormesh(x=x, y=y), QuadMesh)
@@ -302,7 +355,7 @@ def test_plots(case, simulation):
     assert isinstance(snapshot.pnimshow(x=x, y=y), AxesImage)
 
     # One panel for each time
-    facets = (ds.c.isel(z_aac=-1) if len(case.axes) == 3 else ds.c).pnplot(x=x, y=y, col="time")
+    facets = ds.c.isel(surface).pnplot(x=x, y=y, col="time")
     assert facets.axs.size == ds.sizes["time"]
 
 
