@@ -3,6 +3,7 @@ import xarray as xr
 import numpy as np
 from pynanigans.utils import open_simulation
 from pynanigans.grids import get_coords, get_metrics, get_grid
+from pynanigans.dimensions import Dimension, parse_dimension
 import os
 
 def test_get_coords():
@@ -18,6 +19,25 @@ def test_get_coords():
     coords = get_coords(topology="NNN")
     assert coords["x"]["outer"] == "x_faa"
     assert coords["x"]["center"] == "x_caa"
+
+def test_parse_dimension():
+    assert parse_dimension("x_faa") == Dimension("x", "x", "face", None)
+    assert parse_dimension("y_aca") == Dimension("y", "y", "center", None)
+    assert parse_dimension("z_aaf_12") == Dimension("z", "z", "face", 12)
+
+    # Neither the dimensions of other grids nor other names
+    for name in ["time", "particle_id", "xC", "x_aca", "y_caa", "z_aaa", "x_fca", "x_faa_grid1", "i_caa"]:
+        assert parse_dimension(name) is None, name
+
+def test_get_coords_from_dimensions():
+    # A lone center or face dimension makes an axis of its own
+    ds = xr.Dataset(coords=dict(x_caa=np.arange(3.0), y_afa=np.arange(4.0), z_aac_2=np.arange(2.0)))
+    assert get_coords(ds=ds) == dict(x=dict(center="x_caa"), y=dict(left="y_afa"))
+
+    # Faces that can't be those of the centers
+    ds = xr.Dataset(coords=dict(z_aac=np.arange(3.0), z_aaf=np.arange(6.0)))
+    with pytest.raises(ValueError, match="can't be the faces and the centers"):
+        get_coords(ds=ds)
 
 def test_get_metrics():
     # Create a test dataset

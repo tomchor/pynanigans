@@ -37,6 +37,26 @@ conda activate p39
 pip install -e .
 ```
 
+## Supported output
+
+pynanigans reads the NetCDF files that Oceananigans' `NetCDFWriter` writes, with the dimension names it uses by default (`x_caa`, `x_faa`, ..., `z_aaf`). `open_simulation` builds the xgcm grid from the dimensions in the file: an axis for each axis that isn't flat, with the grid spacings in the file as metrics.
+
+The tests run against files that the latest release of Oceananigans writes (see `tests/make_netcdf.jl`), from:
+
+- `RectilinearGrid`s with any topology, flat axes included (x-z, x-y and column models), and uniform or stretched spacings,
+- grids with an immersed boundary (`GridFittedBottom` and `GridFittedBoundary`),
+- slices (`indices`), averages, and windowed fields such as `view(c, :, :, 2:3)`, whose dimensions get a numbered suffix (`z_aac_2`),
+- output with halos (`with_halos = true`), and without grid metrics (`include_grid_metrics = false`), in which case xgcm can interpolate and take differences but not derivatives, averages or integrals,
+- Lagrangian particles, outputs of functions, time averages (`AveragedTimeInterval`) and split files,
+- Float32 and Float64 output, and clocks that count seconds or keep dates.
+
+xgcm computes what Oceananigans computes, with two exceptions:
+
+- At the faces on a boundary that isn't periodic, xgcm pads with a fill value where Oceananigans uses the boundary conditions, so derivatives and interpolations to those faces differ.
+- On a grid with an immersed boundary, Oceananigans sets the derivatives on the faces between fluid and immersed cells to zero, and averages over the fluid only. To average over the fluid with xgcm, mask the immersed cells first: `grid.average(ds.c.where(ds.inactive_nodes_ccc == 0), ["x", "y"])`.
+
+pynanigans can't build the grid of an `OrthogonalSphericalShellGrid` (tripolar, rotated latitude-longitude and cubed sphere grids), whose horizontal dimensions are indices, of a file that holds the output of several grids (dimensions suffixed `_grid1`, `_grid2`, ...), or of dimensions named by a custom `dimension_name_generator`. `open_simulation` and `get_grid` raise an error for those, unless they are given the grid's `coords` and `metrics`, as `xgcm.Grid` takes them (`open_simulation` takes them in `grid_kwargs`).
+
 ## Dependencies
 
 The package requires:

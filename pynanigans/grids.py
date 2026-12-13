@@ -1,9 +1,24 @@
+import re
 
-def get_coords(topology="PPN"):
+from .dimensions import parse_dimension
+
+
+def get_coords(topology="PPN", ds=None):
     """
     Constructs the coords dict to be passed to xgcm.Grid
-    Flat dimensions (F) are treated the same as Periodic ones (P)
+
+    Without `ds`, the coords follow from `topology`. Flat dimensions (F) are treated the
+    same as Periodic ones (P).
+
+    With `ds`, they follow from its dimensions instead. An axis along which `ds` has no
+    dimensions, such as a flat one, is left out. The faces of an axis are around its cell
+    centers ("outer") if there is one more face than centers, which is the case of a bounded
+    axis, and to their left if there are as many, which is the case of a periodic axis or of
+    a slice that leaves out the last face.
     """
+    if ds is not None:
+        return _coords_from_dimensions(ds)
+
     x_per = dict(left="x_faa", center="x_caa")
     y_per = dict(left="y_afa", center="y_aca")
     z_per = dict(left="z_aaf", center="z_aac")
@@ -20,29 +35,96 @@ def get_coords(topology="PPN"):
     return coords
 
 
-def get_metrics(coords):
-    """ 
-    Constructs the metric dict based on `coords`.
+def _coords_from_dimensions(ds):
+    reason = unsupported(ds)
+    if reason is not None:
+        raise ValueError(f"pynanigans can't build the grid of this dataset: {reason}. Pass `coords` and `metrics`, "
+                         "as xgcm.Grid takes them, to get_grid (or to open_simulation, in `grid_kwargs`).")
+
+    # The dimensions of each axis by position, leaving out those of windowed fields
+    found = {}
+    for name in ds.dims:
+        dimension = parse_dimension(name)
+        if dimension is not None and dimension.window is None:
+            found.setdefault(dimension.axis, {})[dimension.position] = name
+
+    coords = {}
+    for axis in sorted(found):
+        names = found[axis]
+        coords[axis] = {}
+        if "center" in names:
+            coords[axis]["center"] = names["center"]
+        if "face" in names:
+            coords[axis][_face_position(ds, names)] = names["face"]
+    return coords
+
+
+def _face_position(ds, names):
+    """Where the faces of an axis lie relative to its cell centers, given how many there are of each."""
+    if "center" not in names:
+        return "left"  # Oceananigans' face i is the left face of cell i
+
+    faces, centers = ds.sizes[names["face"]], ds.sizes[names["center"]]
+    if faces == centers + 1:
+        return "outer"
+    if faces == centers:
+        return "left"
+    raise ValueError(f"{names['face']} has {faces} cell faces and {names['center']} {centers} cell centers, "
+                     "so they can't be the faces and the centers of the same axis.")
+
+
+def unsupported(ds):
+    """Why pynanigans can't build the grid of the output `ds`, or None if it can."""
+    names = [ str(name) for name in ds.dims ]
+
+    if any(re.match(r"^[ij]_[acf]{3}$", name) for name in names):
+        return ("it is the output of an OrthogonalSphericalShellGrid (a tripolar, rotated latitude-longitude "
+                "or cubed sphere grid), whose horizontal dimensions (i_caa, j_aca, ...) are indices, not coordinates")
+
+    if any(re.search(r"_grid[0-9]+$", name) for name in names):
+        return "it holds the output of several grids, whose dimensions end in _grid1, _grid2 and so on"
+
+    if not any(parse_dimension(name) for name in names):
+        return (f"none of its dimensions ({', '.join(names)}) is named the way Oceananigans names them by default, "
+                "such as x_caa or z_aaf")
+
+    return None
+
+
+def get_metrics(coords, ds=None):
     """
-    metrics = {
-        ("x",): [ "Δ" + coords["x"][key] for key in coords["x"].keys() ], # X distances
-        ("y",): [ "Δ" + coords["y"][key] for key in coords["y"].keys() ], # Y distances
-        ("z",): [ "Δ" + coords["z"][key] for key in coords["z"].keys() ], # Y distances
-    }
+    Constructs the metric dict based on `coords`: the spacings that Oceananigans writes for
+    the dimensions of each axis, such as Δx_caa for x_caa. Given `ds`, those it doesn't hold
+    are left out.
+    """
+    metrics = { (axis,) : [ "Δ" + name for name in axis_coords.values() ] for axis, axis_coords in coords.items() }
+
+    if ds is not None:
+        metrics = { axes : [ name for name in names if name in ds.variables ] for axes, names in metrics.items() }
+        metrics = { axes : names for axes, names in metrics.items() if names }
+
     return metrics
 
 
 def get_grid(ds, coords=None, metrics=None, topology="PPN", **kwargs):
-    """ Gets xgcm grid for ds """
+    """
+    Gets xgcm grid for ds, an output of Oceananigans
+
+    By default, the grid has an axis for each axis along which `ds` has dimensions (see
+    `get_coords`), and the spacings it holds as metrics (see `get_metrics`). `topology`
+    tells which axes are periodic: a letter for each of x, y and z, which is "P" for a
+    periodic axis, "F" for a flat one and "N" for any other (bounded, open, ...). Other
+    keyword arguments go to xgcm.Grid.
+    """
     import inspect
     import xgcm as xg
 
     if coords is None:
-        coords = get_coords(topology)
+        coords = get_coords(topology, ds=ds)
     if metrics is None:
-        metrics = get_metrics(coords)
+        metrics = get_metrics(coords, ds=ds)
 
-    periodic = [ dim for (dim, top) in zip("xyz", topology) if top in "PF" ]
+    periodic = [ dim for (dim, top) in zip("xyz", topology) if top in "PF" and dim in coords ]
     grid_parameters = inspect.signature(xg.Grid.__init__).parameters
 
     # Since 0.9, xgcm also looks for the grid in the dataset's metadata, and refuses `coords`
