@@ -345,7 +345,7 @@ def test_plots(case, simulation):
     snapshot = ds.c.isel(time=-1)
 
     if case.axes == ["z"]:
-        line, = snapshot.pnplot(y="z")
+        line, = snapshot.pn.plot(y="z")
         np.testing.assert_array_equal(line.get_ydata(), ds.z_aac.values)
         return
 
@@ -353,14 +353,14 @@ def test_plots(case, simulation):
     snapshot = snapshot.isel(surface)
     x, y = [ case.coordinate(axis) for axis in case.axes if case.center(axis) in snapshot.dims ]
 
-    assert isinstance(snapshot.pnplot(x=x, y=y), QuadMesh)
-    assert isinstance(snapshot.pnpcolormesh(x=x, y=y), QuadMesh)
-    assert isinstance(snapshot.pncontourf(x=x, y=y), QuadContourSet)
-    assert isinstance(snapshot.pncontour(x=x, y=y), QuadContourSet)
-    assert isinstance(snapshot.pnimshow(x=x, y=y), AxesImage)
+    assert isinstance(snapshot.pn.plot(x=x, y=y), QuadMesh)
+    assert isinstance(snapshot.pn.plot.pcolormesh(x=x, y=y), QuadMesh)
+    assert isinstance(snapshot.pn.plot.contourf(x=x, y=y), QuadContourSet)
+    assert isinstance(snapshot.pn.plot.contour(x=x, y=y), QuadContourSet)
+    assert isinstance(snapshot.pn.plot.imshow(x=x, y=y), AxesImage)
 
     # One panel for each time
-    facets = ds.c.isel(surface).pnplot(x=x, y=y, col="time")
+    facets = ds.c.isel(surface).pn.plot(x=x, y=y, col="time")
     assert facets.axs.size == ds.sizes["time"]
 
 
