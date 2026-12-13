@@ -1,5 +1,3 @@
-import warnings
-
 import numpy as np
 import pytest
 import xarray as xr
@@ -42,27 +40,3 @@ def test_plot_accessor_has_xarray_methods(u):
     assert {"contourf", "pcolormesh", "line", "hist"} <= set(methods)
     for name in methods:
         assert callable(getattr(u.pn.plot, name)), name
-
-
-@pytest.mark.parametrize("old, new", [("pnplot", None),
-                                      ("pnpcolormesh", "pcolormesh"),
-                                      ("pncontour", "contour"),
-                                      ("pncontourf", "contourf"),
-                                      ("pnimshow", "imshow")])
-def test_deprecated_methods(u, old, new):
-    """The methods that came before the accessor still plot what it plots, and warn that it replaces them"""
-    replacement = "pn.plot" + ("." + new if new else "")
-    with pytest.warns(FutureWarning, match=replacement.replace(".", r"\.") + r"\(\)") as caught:
-        artist = getattr(u, old)(x="x", y="z")
-
-    # The warning points to the call
-    assert caught[0].filename == __file__
-
-    expected = u.pn.plot(x="x", y="z") if new is None else getattr(u.pn.plot, new)(x="x", y="z")
-    assert type(artist) is type(expected)
-
-
-def test_deprecated_methods_take_a_surjection(u):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        assert isinstance(u.pnplot(x="east", y="z", surjection=dict(x_faa="east", z_aac="z")), QuadMesh)

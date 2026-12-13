@@ -1,4 +1,4 @@
-"""The pn accessor's selections, reductions and other functions. Its plotting is tested in test_pnplot.py."""
+"""The pn accessor's selections, reductions and other functions. Its plotting is tested in test_plot.py."""
 import numpy as np
 import pytest
 import xarray as xr
@@ -110,40 +110,19 @@ def test_methods_are_documented():
 
 
 #####
-##### The functions and methods that the accessor replaces
+##### The interfaces that the accessor replaced, which pynanigans 0.5.0 removed
 #####
 
-@pytest.mark.parametrize("old, new, args, kwargs", [
-    ("pnsel", "sel", (), dict(x=0.5, method="nearest")),
-    ("pnisel", "isel", (), dict(x=0, z=-1)),
-    ("pndiff", "diff", (), dict(dim="x")),
-    ("pndifferentiate", "differentiate", (), dict(coord="z")),
-    ("pnintegrate", "integrate", ("z",), {}),
-    *[ (f"pn{reduction}", reduction, ("x",), {}) for reduction in REDUCTIONS ],
-])
-def test_deprecated_pn_functions(u, old, new, args, kwargs):
-    """The pn functions still work, as methods and as functions, and warn that the accessor replaces them"""
-    expected = getattr(u.pn, new)(*args, **kwargs)
-
-    with pytest.warns(FutureWarning, match=rf"DataArray\.pn\.{new}\(\)") as caught:
-        xr.testing.assert_identical(getattr(u, old)(*args, **kwargs), expected)
-    assert caught[0].filename == __file__  # the warning points to the call
-
-    with pytest.warns(FutureWarning, match=rf"Dataset\.pn\.{new}\(\)"):
-        getattr(u.to_dataset(), old)(*args, **kwargs)
-
-    with pytest.warns(FutureWarning, match=rf"DataArray\.pn\.{new}\(\)"):
-        xr.testing.assert_identical(getattr(pynanigans, old)(u, *args, **kwargs), expected)
+OLD_METHODS = ["pnplot", "pnimshow", "pnpcolormesh", "pncontour", "pncontourf", "pnchunk", "pnsel", "pnisel",
+               "pndiff", "pndifferentiate", "pnintegrate", *[ f"pn{reduction}" for reduction in REDUCTIONS ]]
 
 
-def test_deprecated_pnchunk(make_dataset):
-    ds = make_dataset(time=np.arange(10).astype("timedelta64[s]"), x_faa=10, z_aac=10)
-    with pytest.warns(FutureWarning, match=r"Dataset\.pn\.chunk\(\)"):
-        assert ds.pnchunk(maxsize_4d=200).u.chunks[0] == (2,) * 5
+@pytest.mark.parametrize("name", [*OLD_METHODS, "biject"])
+def test_old_methods_are_gone(name):
+    assert not hasattr(xr.DataArray, name)
+    assert not hasattr(xr.Dataset, name)
 
 
-def test_deprecated_biject_method(u):
-    """The method biject warns, and the function doesn't"""
-    with pytest.warns(FutureWarning, match=r"DataArray\.pn\.biject\(\)"):
-        xr.testing.assert_identical(u.biject(), biject(u))
-    xr.testing.assert_identical(pynanigans.biject(u, "x"), u.pn.biject("x"))
+@pytest.mark.parametrize("name", [*OLD_METHODS, "pnplot", "surjection"])
+def test_old_functions_are_gone(name):
+    assert not hasattr(pynanigans, name)

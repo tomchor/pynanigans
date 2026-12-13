@@ -1,26 +1,10 @@
 import numpy as np
 import xarray as xr
 
-from ._deprecation import warn_replaced
 from .dimensions import physical_names
 from .grids import get_grid
 
-__all__ = ["surjection", "biject", "regular_indef_integrate", "normalize_time_by", "downsample", "chunk_in_time",
-           "open_simulation",
-           # Deprecated: the pn accessor replaces them (da.pn.sel, ...)
-           "pnchunk", "pnsel", "pnisel", "pndiff", "pndifferentiate",
-           "pnsum", "pnintegrate", "pnmean", "pnstd", "pnvar", "pnmax", "pnmin", "pnmedian"]
-
-# The physical dimension of each dimension of a grid's cells. `biject` and the pn functions
-# take such a mapping as `surjection`, and by default build it from the names of the
-# dimensions they are given, which also covers the dimensions of windowed fields (z_aaf_2).
-surjection = dict(x_caa="x",
-                  x_faa="x",
-                  y_aca="y",
-                  y_afa="y",
-                  z_aac="z",
-                  z_aaf="z",
-                  )
+__all__ = ["biject", "regular_indef_integrate", "normalize_time_by", "downsample", "chunk_in_time", "open_simulation"]
 
 
 def biject(darray, *args, surjection=None):
@@ -29,6 +13,10 @@ def biject(darray, *args, surjection=None):
     dimensions, instead of being the name of the grid meshes in Oceananigans.
     If `*args` is provided, only those dimensions will be renamed. If not, `x`, `y`
     and `z` will be automatically renamed.
+
+    `surjection` maps the names of the dimensions to the names to give them, such as
+    `dict(x_faa="x")`. By default it maps every dimension that Oceananigans named to its
+    coordinate, those of windowed fields (`z_aaf_2`) included.
 
     This makes calling functions easier as instead of calling `darray.u.plot(x='x_faa', y='z_aac')`,
     you can call `darray.pn.plot(x='x', y='z')`
@@ -42,12 +30,6 @@ def biject(darray, *args, surjection=None):
         bijection = { da_dim : dim for da_dim, dim in surjection.items() if da_dim in da_dims }
     return darray.rename(bijection)
 
-
-def _biject_method(darray, *args, surjection=None):
-    """Deprecated: use `darray.pn.biject(...)`, or the function `pynanigans.biject(darray, ...)`."""
-    warn_replaced("DataArray.biject", "DataArray.pn.biject")
-    return biject(darray, *args, surjection=surjection)
-xr.DataArray.biject = _biject_method
 
 
 def regular_indef_integrate(f, dim):
@@ -107,41 +89,6 @@ def chunk_in_time(darray, maxsize_4d=1000**2, sample_var="u", round_func=round):
     chunk_number = sample.size / maxsize_4d
     chunk_size = max(1, int(round_func(len(sample.time) / chunk_number)))
     return darray.chunk(dict(time=chunk_size))
-
-
-#####
-##### The pn functions, which the pn accessor replaces: `da.pnsel(...)` is `da.pn.sel(...)`
-#####
-
-def _replaced_by_accessor(name, method):
-    """The deprecated function and method `pn{name}`, which warns and calls the accessor's `method`."""
-    def pn_function(darray, *args, **kwargs):
-        kind = type(darray).__name__
-        warn_replaced(f"{kind}.pn{name}", f"{kind}.pn.{method}")
-        return getattr(darray.pn, method)(*args, **kwargs)
-
-    pn_function.__name__ = pn_function.__qualname__ = "pn" + name
-    pn_function.__doc__ = f"Deprecated: use `darray.pn.{method}(...)`, which takes the same arguments."
-    setattr(xr.DataArray, pn_function.__name__, pn_function)
-    setattr(xr.Dataset, pn_function.__name__, pn_function)
-    return pn_function
-
-
-pnchunk = _replaced_by_accessor("chunk", "chunk")
-
-pnsel = _replaced_by_accessor("sel", "sel")
-pnisel = _replaced_by_accessor("isel", "isel")
-pndiff = _replaced_by_accessor("diff", "diff")
-pndifferentiate = _replaced_by_accessor("differentiate", "differentiate")
-
-pnsum = _replaced_by_accessor("sum", "sum")
-pnintegrate = _replaced_by_accessor("integrate", "integrate")
-pnmean = _replaced_by_accessor("mean", "mean")
-pnstd = _replaced_by_accessor("std", "std")
-pnvar = _replaced_by_accessor("var", "var")
-pnmax = _replaced_by_accessor("max", "max")
-pnmin = _replaced_by_accessor("min", "min")
-pnmedian = _replaced_by_accessor("median", "median")
 
 
 def open_simulation(fname,

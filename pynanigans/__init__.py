@@ -29,6 +29,5 @@ __version__ = _version()
 from .grids import get_metrics, get_coords, get_grid, read_topology
 from .utils import *
 from . import accessor  # registers DataArray.pn and Dataset.pn
-from . import pnplot
 from . import utils
 

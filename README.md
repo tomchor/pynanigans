@@ -36,7 +36,9 @@ ds.u.pn.sel(z=-10, method="nearest").pn.mean("x")
 - `da.pn.sel`, `isel`, `diff`, `differentiate`, `integrate` and the reductions `mean`, `sum`, `std`, `var`, `max`, `min` and `median` are xarray's, and take the same arguments, with coordinates for dimensions. They rename only the dimensions they are given, so that the others keep the names the xgcm grid knows them by.
 - `da.pn.biject` renames the dimensions after their coordinates, `da.pn.chunk` chunks in time, and `da.pn.downsample`, `da.pn.normalize_time_by` and `da.pn.regular_indef_integrate` are the functions of the same names.
 
-Datasets have the same `ds.pn`, without plotting. The functions and methods that came before the accessor (`pnplot`, `pnsel`, `pnmean`, `pnchunk`, `da.biject()`, ...) still work, and warn that the accessor replaces them.
+Datasets have the same `ds.pn`, without plotting.
+
+pynanigans 0.5.0 removed the methods that came before the accessor. Code written for earlier versions needs `.pn.` in their place: `da.pnsel(...)` becomes `da.pn.sel(...)`, `da.pnmean(...)` `da.pn.mean(...)`, `ds.pnchunk(...)` `ds.pn.chunk(...)`, `da.biject()` `da.pn.biject()`, `da.pnplot(...)` `da.pn.plot(...)`, and `da.pncontourf(...)` `da.pn.plot.contourf(...)`, and so on for the others. pynanigans 0.4.0 has both, and warns about the old ones.
 
 ## Supported output
 
