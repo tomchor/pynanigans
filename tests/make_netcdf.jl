@@ -5,12 +5,14 @@
 #
 # The files go to tests/data/, one per case of the case table in
 # tests/test_oceananigans_output.py, and named after it. Each simulation below writes the
-# files of one or more cases. Besides the model's fields, the files hold quantities that
-# Oceananigans computes from them (derivatives, an interpolation, an average and an
+# files of one or more cases. Besides the model's fields, most files hold quantities that
+# Oceananigans computes from them (derivatives, interpolations, an average and an
 # integral), which the tests compare with what xgcm computes from the same fields.
 
 using Oceananigans
+using Oceananigans.Grids: topology
 using NCDatasets
+using Dates: DateTime
 
 const output_dir = joinpath(@__DIR__, "data")
 
@@ -21,37 +23,66 @@ const Nx, Ny, Nz = 8, 6, 4
 stretched_faces(a, b, N) = [a + (b - a) * (1 - cospi(i / N)) / 2 for i in 0:N]
 
 function set_initial_conditions!(model)
-    Lx, Ly, Lz = 1, 1, 1
+    on_grid(f) = without_flat_coordinates(f, model.grid)
     set!(model,
-         u = (x, y, z) -> 0.1 * cospi(2y / Ly) * (1 + z / Lz),
-         v = (x, y, z) -> 0.1 * sinpi(2x / Lx),
-         w = (x, y, z) -> 0.01 * sinpi(2x / Lx) * cospi(2y / Ly),
-         c = (x, y, z) -> sinpi(2x / Lx) * cospi(2y / Ly) + x * y + z^2)
+         u = on_grid((x, y, z) -> 0.1 * cospi(2y) * (1 + z)),
+         v = on_grid((x, y, z) -> 0.1 * sinpi(2x)),
+         w = on_grid((x, y, z) -> 0.01 * sinpi(2x) * cospi(2y)),
+         c = on_grid((x, y, z) -> sinpi(2x) * cospi(2y) + x * y + z^2))
     return nothing
 end
 
+# `set!` calls a function of the coordinates of the axes that aren't flat only
+function without_flat_coordinates(f, grid)
+    flat = map(T -> T == Flat, topology(grid))
+    flat == (false, false, false) && return f
+    flat == (false, true, false) && return (x, z) -> f(x, 0, z)
+    flat == (false, false, true) && return (x, y) -> f(x, y, 0)
+    flat == (true, true, false) && return z -> f(0, 0, z)
+    error("No initial conditions for a grid with topology $(topology(grid))")
+end
+
 """
-The model's fields, and quantities that Oceananigans computes from them. The tests compare
-the latter with what xgcm computes from the former.
+The model's fields, and quantities that Oceananigans computes from them along each axis
+that isn't flat. The tests compare the latter with what xgcm computes from the former.
 """
 function fields_and_diagnostics(model)
     u, v, w = model.velocities
     c = model.tracers.c
+    TX, TY, TZ = topology(model.grid)
+    outputs = Dict{Symbol, Any}(:u => u, :v => v, :w => w, :c => c)
 
-    return (; u, v, w, c,
-            dcdx = ∂x(c), dcdy = ∂y(c), dcdz = ∂z(c),   # from cell centers to faces
-            dudx = ∂x(u), dvdy = ∂y(v), dwdz = ∂z(w),   # from faces to cell centers
-            c_interp_x = @at((Face, Center, Center), c),
-            c_mean_xy = Average(c, dims=(1, 2)),
-            c_integral = Integral(c))
+    if TX != Flat
+        outputs[:dcdx] = ∂x(c)   # from cell centers to faces
+        outputs[:dudx] = ∂x(u)   # from faces to cell centers
+        outputs[:c_interp_x] = @at (Face, Center, Center) c
+    end
+    if TY != Flat
+        outputs[:dcdy] = ∂y(c)
+        outputs[:dvdy] = ∂y(v)
+        outputs[:c_interp_y] = @at (Center, Face, Center) c
+    end
+    if TZ != Flat
+        outputs[:dcdz] = ∂z(c)
+        outputs[:dwdz] = ∂z(w)
+        outputs[:c_interp_z] = @at (Center, Center, Face) c
+    end
+
+    horizontal = Tuple(d for (d, T) in zip((1, 2), (TX, TY)) if T != Flat)
+    isempty(horizontal) || (outputs[:c_mean_h] = Average(c, dims=horizontal))
+
+    not_flat = Tuple(d for (d, T) in enumerate((TX, TY, TZ)) if T != Flat)
+    outputs[:c_integral] = Integral(c, dims=not_flat)
+
+    return NamedTuple(outputs)
 end
 
 """
 Runs a nonhydrostatic model on `grid` for two time steps, and writes the output of each
 writer in `writers`, a list of `case => function (model, filepath) -> writer`.
 """
-function simulate(grid, writers)
-    model = NonhydrostaticModel(grid; tracers = :c)
+function simulate(grid, writers; model_kwargs...)
+    model = NonhydrostaticModel(grid; tracers = :c, model_kwargs...)
     set_initial_conditions!(model)
     simulation = Simulation(model; Δt = 1e-2, stop_iteration = 2, verbose = false)
 
@@ -64,23 +95,101 @@ function simulate(grid, writers)
     return nothing
 end
 
-fields_writer(model, filepath) =
-    NetCDFWriter(model, fields_and_diagnostics(model);
+# The fields and the quantities computed from them, every time step. Other writers adapt it.
+fields_writer(model, filepath; outputs = fields_and_diagnostics(model), kwargs...) =
+    NetCDFWriter(model, outputs;
                  filename = filepath,
                  schedule = IterationInterval(1),
                  array_type = Array{Float64},
-                 overwrite_files = true)
+                 overwrite_files = true,
+                 kwargs...)
+
+velocities_and_tracer(model) = merge(model.velocities, model.tracers)
 
 #####
 ##### Simulations
 #####
 
-# Periodic in x and y and bounded in z, the most common setup, with a stretched z
+# Periodic in x and y and bounded in z, the most common setup, with a stretched z. Besides
+# the fields, this simulation writes most variants of the output: slices, averages,
+# windowed fields, halos, particles, Float32, function outputs and split files.
 function ppn()
     grid = RectilinearGrid(size = (Nx, Ny, Nz),
                            x = (0, 1), y = (0, 1), z = stretched_faces(-1, 0, Nz),
                            topology = (Periodic, Periodic, Bounded))
-    simulate(grid, ["ppn" => fields_writer])
+
+    particles = LagrangianParticles(x = [0.1, 0.4, 0.7], y = [0.2, 0.5, 0.8], z = [-0.8, -0.5, -0.2])
+
+    xᶜ = xnodes(grid, Center())
+    zᶜ = znodes(grid, Center())
+
+    function_outputs = (; scalar = model -> model.clock.time^2,
+                          profile = model -> model.clock.time .* zᶜ,
+                          slice = model -> [model.clock.time * xᶜ[i] * j for i in 1:Nx, j in 1:Ny])
+    function_dimensions = Dict("scalar" => (), "profile" => ("z_aac",), "slice" => ("x_caa", "y_aca"))
+
+    simulate(grid, [
+        "ppn" => fields_writer,
+        "ppn_float32" => (model, filepath) -> fields_writer(model, filepath; array_type = Array{Float32}),
+        "ppn_no_metrics" => (model, filepath) -> fields_writer(model, filepath; outputs = velocities_and_tracer(model), include_grid_metrics = false),
+        "ppn_xy_slice" => (model, filepath) -> fields_writer(model, filepath; outputs = velocities_and_tracer(model), indices = (:, :, Nz)),
+        "ppn_xz_slice" => (model, filepath) -> fields_writer(model, filepath; outputs = velocities_and_tracer(model), indices = (:, 2, :)),
+        "ppn_halos" => (model, filepath) -> fields_writer(model, filepath; outputs = velocities_and_tracer(model), with_halos = true),
+        "ppn_averages" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = (; c_x = Average(model.tracers.c, dims=1),
+                         c_xy = Average(model.tracers.c, dims=(1, 2)),
+                         c_xyz = Average(model.tracers.c),
+                         u_y = Average(model.velocities.u, dims=2))),
+        "ppn_windowed" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = (; c = model.tracers.c,
+                         u = model.velocities.u,
+                         c_window = view(model.tracers.c, :, :, 2:3),
+                         u_window = view(model.velocities.u, 2:5, :, :))),
+        "ppn_time_averaged" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = velocities_and_tracer(model),
+            schedule = AveragedTimeInterval(2e-2, window = 2e-2)),
+        "ppn_particles" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = (; particles = model.particles, c = model.tracers.c)),
+        "ppn_functions" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = function_outputs, dimensions = function_dimensions),
+        # Written to ppn_split_part1.nc (the first two times) and ppn_split_part2.nc (the last)
+        "ppn_split" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = velocities_and_tracer(model),
+            file_splitting = TimeInterval(1.5e-2)),
+        # Output on other grids, through the same model
+        "ppn_immersed_boundary" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = immersed_boundary_fields(grid)),
+        "unsupported_two_grids" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = (; c = model.tracers.c, c_coarse = coarse_field(grid))),
+        "unsupported_tripolar" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = (; c = CenterField(TripolarGrid(size = (Nx, Ny, Nz), z = (-1, 0), southernmost_latitude = -60)))),
+        "unsupported_dimension_names" => (model, filepath) -> fields_writer(model, filepath;
+            outputs = velocities_and_tracer(model),
+            dimension_name_generator = center_and_face_dimension_name),
+    ]; particles)
+end
+
+# Fields on a grid with a GridFittedBoundary (a mask), which an immersed boundary grid adds to the output
+function immersed_boundary_fields(underlying_grid)
+    grid = ImmersedBoundaryGrid(underlying_grid, GridFittedBoundary((x, y, z) -> z < -0.8 + 0.4x))
+    c = CenterField(grid)
+    u = XFaceField(grid)
+    set!(c, (x, y, z) -> x + y + z)
+    set!(u, (x, y, z) -> x * z)
+    return (; c, u)
+end
+
+function coarse_field(grid)
+    coarse_grid = RectilinearGrid(size = (Nx ÷ 2, Ny ÷ 2, Nz ÷ 2), x = (0, 1), y = (0, 1), z = (-1, 0),
+                                  topology = (Periodic, Periodic, Bounded))
+    return CenterField(coarse_grid)
+end
+
+# Dimensions named the way Oceananigans named them before the trilocation names: xC, xF, ...
+function center_and_face_dimension_name(name, grid, LX, LY, LZ, dimension)
+    location = dimension == Val(:x) ? LX : dimension == Val(:y) ? LY : LZ
+    isnothing(location) && return ""
+    return name * (location isa Face ? "F" : "C")
 end
 
 # Bounded in every direction, with a stretched x
@@ -91,7 +200,46 @@ function nnn()
     simulate(grid, ["nnn" => fields_writer])
 end
 
-const simulations = Dict("ppn" => ppn, "nnn" => nnn)
+# Flat in y: an x-z model
+function xz()
+    grid = RectilinearGrid(size = (Nx, Nz), x = (0, 1), z = stretched_faces(-1, 0, Nz),
+                           topology = (Periodic, Flat, Bounded))
+    simulate(grid, ["xz" => fields_writer])
+end
+
+# Flat in z: an x-y model
+function xy()
+    grid = RectilinearGrid(size = (Nx, Ny), x = (0, 1), y = (0, 1),
+                           topology = (Periodic, Periodic, Flat))
+    simulate(grid, ["xy" => fields_writer])
+end
+
+# Flat in x and y: a column
+function column()
+    grid = RectilinearGrid(size = Nz, z = stretched_faces(-1, 0, Nz),
+                           topology = (Flat, Flat, Bounded))
+    simulate(grid, ["column" => fields_writer])
+end
+
+# A bottom that rises toward positive x, with a GridFittedBottom
+function immersed_bottom()
+    underlying_grid = RectilinearGrid(size = (Nx, Ny, Nz),
+                                      x = (0, 1), y = (0, 1), z = stretched_faces(-1, 0, Nz),
+                                      topology = (Periodic, Periodic, Bounded))
+    grid = ImmersedBoundaryGrid(underlying_grid, GridFittedBottom((x, y) -> -0.9 + 0.5x))
+    simulate(grid, ["immersed_bottom" => fields_writer])
+end
+
+# A clock that keeps dates, so that the time is written as dates
+function datetime()
+    grid = RectilinearGrid(size = (Nx, Ny, Nz), x = (0, 1), y = (0, 1), z = (-1, 0),
+                           topology = (Periodic, Periodic, Bounded))
+    simulate(grid, ["datetime" => (model, filepath) -> fields_writer(model, filepath; outputs = velocities_and_tracer(model))];
+             clock = Clock(time = DateTime(2020, 1, 1)))
+end
+
+const simulations = Dict("ppn" => ppn, "nnn" => nnn, "xz" => xz, "xy" => xy, "column" => column,
+                         "immersed_bottom" => immersed_bottom, "datetime" => datetime)
 
 #####
 ##### Write the files
@@ -105,5 +253,5 @@ mkpath(output_dir)
 
 for name in names
     @info "Writing the output of simulation $name"
-    simulations[name]()
+    @time simulations[name]()
 end

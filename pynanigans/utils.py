@@ -1,6 +1,10 @@
 import xarray as xr
+from .dimensions import physical_names
 from .grids import get_grid
 
+# The physical dimension of each dimension of a grid's cells. `biject` and the pn functions
+# take such a mapping as `surjection`, and by default build it from the names of the
+# dimensions they are given, which also covers the dimensions of windowed fields (z_aaf_2).
 surjection = dict(x_caa="x",
                   x_faa="x",
                   y_aca="y",
@@ -10,7 +14,7 @@ surjection = dict(x_caa="x",
                   )
 
 
-def biject(darray, *args, surjection=surjection):
+def biject(darray, *args, surjection=None):
     """
     Renames darray so that the dimension names actually correspond to the physical
     dimensions, instead of being the name of the grid meshes in Oceananigans.
@@ -20,6 +24,8 @@ def biject(darray, *args, surjection=surjection):
     This makes calling functions easier as instead of calling `darray.u.plot(x='x_faa', y='z_aac')`,
     you can call `darray.pnplot(x='x', y='z')`
     """
+    if surjection is None:
+        surjection = physical_names(darray.dims)
     da_dims = darray.dims
     if args:
         bijection = { da_dim : dim for da_dim, dim in surjection.items() if (da_dim in da_dims and dim in args) }
@@ -96,11 +102,13 @@ xr.Dataset.pnchunk = pnchunk
 funcnames_nonreduc = ["sel", "isel", "diff", "differentiate"]
 for funcname in funcnames_nonreduc:
     funcdef = f'''
-def pn{funcname}(darray, surjection=surjection, **kwargs):
+def pn{funcname}(darray, *, surjection=None, **kwargs):
     """
     Bijects darray to change the names of the dimensions before calling
     xarray's `{funcname}()` function
     """
+    if surjection is None:
+        surjection = physical_names(darray.dims)
     dims = [ dim for dim in kwargs.keys() if dim in surjection.values() ]
     return biject(darray, *dims, surjection=surjection).{funcname}(**kwargs)
 xr.DataArray.pn{funcname} = pn{funcname}
@@ -111,7 +119,7 @@ xr.Dataset.pn{funcname} = pn{funcname}'''
 funcnames_reduc = ["sum", "integrate", "mean", "std", "var", "max", "min", "median"]
 for funcname in funcnames_reduc:
     funcdef = f'''
-def pn{funcname}(darray, dim=None, surjection=surjection, **kwargs):
+def pn{funcname}(darray, dim=None, *, surjection=None, **kwargs):
     """
     Bijects darray to change the names of the dimensions before calling
     xarray's `{funcname}()` function

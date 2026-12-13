@@ -26,6 +26,22 @@ def test_biject():
     assert 'y_aca' not in result.dims
     assert 'z_aac' not in result.dims
 
+def test_biject_windowed_and_other_dimensions():
+    """biject names a dimension after its coordinate, also the dimension of a windowed field, and leaves the others"""
+    u = xr.DataArray(np.zeros((2, 3, 4, 5)), dims=["time", "z_aac_2", "y_afa", "particle_id"])
+    assert biject(u).dims == ("time", "z", "y", "particle_id")
+    assert biject(u, "y").dims == ("time", "z_aac_2", "y", "particle_id")
+
+def test_surjection_is_a_keyword():
+    """A dict passed to a pn function positionally, as to xarray's sel, is an error rather than a surjection"""
+    u = xr.DataArray(np.arange(4.0), dims="x_caa", coords=dict(x_caa=np.arange(4.0)))
+    with pytest.raises(TypeError):
+        u.pnsel({"x": 1.0})
+
+    # An explicit surjection is still taken
+    assert float(u.pnsel(x=1.0, surjection={"x_caa": "x"})) == 1.0
+    assert biject(u, surjection={"x_caa": "east"}).dims == ("east",)
+
 def test_normalize_time_by():
     # Create a test dataset with time
     data = np.random.rand(10)
