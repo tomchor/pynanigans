@@ -41,6 +41,45 @@ def test_get_metrics():
     assert "Δx_caa" in metrics[('x',)]
     assert "Δx_faa" in metrics[('x',)]
 
+def test_get_grid_arguments_by_xgcm_version(monkeypatch):
+    """get_grid states the periodic dimensions the way the installed xgcm takes them."""
+    import xgcm
+
+    class GridBefore09:
+        "xgcm < 0.9: `periodic`, and no metadata parsing to turn off"
+        def __init__(self, ds, check_dims=True, periodic=True, coords=None, metrics=None, boundary=None):
+            self.arguments = dict(periodic=periodic, coords=coords, boundary=boundary)
+
+    class Grid09(GridBefore09):
+        "xgcm 0.9: still `periodic`, and it parses the dataset's metadata unless told not to"
+        def __init__(self, ds, check_dims=True, periodic=True, coords=None, metrics=None, boundary=None,
+                     autoparse_metadata=True):
+            self.arguments = dict(periodic=periodic, coords=coords, autoparse_metadata=autoparse_metadata)
+
+    class Grid010:
+        "xgcm 0.10: `padding` instead of `periodic`"
+        def __init__(self, ds, coords=None, padding=None, metrics=None, autoparse_metadata=True, **kwargs):
+            self.arguments = dict(padding=padding, coords=coords, autoparse_metadata=autoparse_metadata, **kwargs)
+
+    monkeypatch.setattr(xgcm, "Grid", GridBefore09)
+    arguments = get_grid(None, topology="PPN").arguments
+    assert arguments["periodic"] == ["x", "y"]
+    assert arguments["coords"] == get_coords("PPN")
+
+    monkeypatch.setattr(xgcm, "Grid", Grid09)
+    arguments = get_grid(None, topology="PPN").arguments
+    assert arguments["periodic"] == ["x", "y"]
+    assert arguments["autoparse_metadata"] is False
+
+    monkeypatch.setattr(xgcm, "Grid", Grid010)
+    arguments = get_grid(None, topology="PPN").arguments
+    assert arguments["padding"] == {"x": "periodic", "y": "periodic", "z": "fill"}
+    assert arguments["autoparse_metadata"] is False
+    assert "periodic" not in arguments
+
+    # A caller's own choice wins
+    assert get_grid(None, topology="PPN", padding="extend").arguments["padding"] == "extend"
+
 def test_read_uvw_nc():
     # Get the path to the test data file
     test_data_path = os.path.join(os.path.dirname(__file__), "uvw.nc")
