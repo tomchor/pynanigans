@@ -26,8 +26,9 @@ def _version(pyproject=_Path(__file__).parent.parent / "pyproject.toml"):
 
 __version__ = _version()
 
-from .grids import get_metrics, get_coords, get_grid
+from .grids import get_metrics, get_coords, get_grid, read_topology
 from .utils import *
+from . import accessor  # registers DataArray.pn
 from . import pnplot
 from . import utils
 

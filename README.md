@@ -37,6 +37,28 @@ conda activate p39
 pip install -e .
 ```
 
+## Usage
+
+```python
+import pynanigans as pn
+
+# The xgcm grid and the dataset of an output of Oceananigans
+grid, ds = pn.open_simulation("output.nc")
+
+# xgcm's operations along the axes of the grid
+dudx = grid.derivative(ds.u, "x")
+w_at_centers = grid.interp(ds.w, "z")
+
+# Plots, with each dimension named after its coordinate rather than after its cell location
+ds.u.isel(time=-1, y_aca=0).pn.plot(x="x", y="z")
+ds.b.isel(time=-1, y_aca=0).pn.plot.contourf(x="x", levels=20)
+
+# Selections and reductions too
+ds.u.pnsel(z=-10, method="nearest").pnmean("x")
+```
+
+`da.pn.plot` is xarray's plotting, `da.plot`, with each dimension named after its coordinate: `x` for `x_caa` and `x_faa`, and so on. It takes the same arguments and has the same methods (`contourf`, `pcolormesh`, `line`, ...), in the way `da.hvplot` offers hvplot's plotting. The methods that came before it, `pnplot`, `pnpcolormesh`, `pncontour`, `pncontourf` and `pnimshow`, still work, and warn that `da.pn.plot` replaces them.
+
 ## Supported output
 
 pynanigans reads the NetCDF files that Oceananigans' `NetCDFWriter` writes, with the dimension names it uses by default (`x_caa`, `x_faa`, ..., `z_aaf`). `open_simulation` builds the xgcm grid from the file: an axis for each axis along which the file has dimensions, the grid spacings in the file as metrics, and the topology that the file records, which tells which axes are periodic. Passing `topology` overrides the file's, with a letter for each of x, y and z: `P` for periodic, `F` for flat and `N` for the others (bounded, open, ...), such as `open_simulation("output.nc", topology="PPN")`.
