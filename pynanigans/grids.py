@@ -91,18 +91,31 @@ def unsupported(ds):
     return None
 
 
+# The spacings, in meters, along each axis: Δx_caa and Δx_faa on a RectilinearGrid, and Δx_cca,
+# Δx_fca, Δx_cfa and Δx_ffa, which vary with latitude, on a LatitudeLongitudeGrid. With a
+# z-star vertical coordinate, the vertical spacings are those of the reference coordinate, Δr.
+_SPACING = re.compile(r"^Δ(?P<coordinate>x|y|z|r)_[acf]{3}$")
+_SPACING_AXES = dict(x="x", y="y", z="z", r="z")
+
+
 def get_metrics(coords, ds=None):
     """
-    Constructs the metric dict based on `coords`: the spacings that Oceananigans writes for
-    the dimensions of each axis, such as Δx_caa for x_caa. Given `ds`, those it doesn't hold
-    are left out.
+    Constructs the metric dict based on `coords`.
+
+    Without `ds`, the metrics are the spacings that Oceananigans writes for the dimensions of
+    each axis of a RectilinearGrid: Δx_caa for x_caa, and so on. Given `ds`, they are the
+    spacings in meters that `ds` holds along each axis: on a LatitudeLongitudeGrid, Δx_fca
+    and the like rather than the angles Δλ_faa.
     """
-    metrics = { (axis,) : [ "Δ" + name for name in axis_coords.values() ] for axis, axis_coords in coords.items() }
+    if ds is None:
+        return { (axis,) : [ "Δ" + name for name in axis_coords.values() ] for axis, axis_coords in coords.items() }
 
-    if ds is not None:
-        metrics = { axes : [ name for name in names if name in ds.variables ] for axes, names in metrics.items() }
-        metrics = { axes : names for axes, names in metrics.items() if names }
-
+    metrics = {}
+    for name in ds.variables:
+        spacing = _SPACING.match(str(name))
+        axis = _SPACING_AXES[spacing.group("coordinate")] if spacing else None
+        if axis in coords:
+            metrics.setdefault((axis,), []).append(name)
     return metrics
 
 
