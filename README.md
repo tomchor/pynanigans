@@ -86,6 +86,16 @@ pytest
 
 Without the files, the tests that read them are skipped; with `PYNANIGANS_REQUIRE_OUTPUT=1`, as in CI, they fail instead. CI writes the files with the latest release of Oceananigans, runs the tests on Python 3.10 and later and on the versions of xgcm that `get_grid` addresses differently, and runs every week to test new releases of Oceananigans.
 
+## Releases
+
+A release is a GitHub release whose tag is `v` followed by the version in `pyproject.toml`, on the commit that set that version, such as:
+
+```bash
+gh release create v0.6.0 --target <commit> --generate-notes --notes-start-tag v0.5.0
+```
+
+Publishing it runs `.github/workflows/release.yml`, which checks that the tag and the version agree, builds pynanigans and uploads it to PyPI with trusted publishing. To publish a release that already exists, run `gh workflow run release.yml -f tag=v0.5.0`.
+
 ## License
 
 See the [LICENSE](LICENSE) file for details.
