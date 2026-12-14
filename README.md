@@ -5,10 +5,10 @@ Python scripts for Oceananigans.jl NetCDF output
 ## Installation
 
 ```bash
-pip install git+https://github.com/tomchor/pynanigans.git
+pip install pynanigans
 ```
 
-pynanigans needs Python 3.10 or later, and installs numpy, xarray, xgcm, matplotlib and netCDF4.
+pynanigans needs Python 3.10 or later, and installs numpy, xarray, xgcm, matplotlib and netCDF4. To use changes that aren't in a release yet, install the main branch with `pip install git+https://github.com/tomchor/pynanigans.git`.
 
 ## Usage
 
@@ -94,7 +94,7 @@ A release is a GitHub release whose tag is `v` followed by the version in `pypro
 gh release create v0.6.0 --target <commit> --generate-notes --notes-start-tag v0.5.0
 ```
 
-Publishing it runs `.github/workflows/release.yml`, which checks that the tag and the version agree, builds pynanigans and uploads it to PyPI with trusted publishing. To publish a release that already exists, run `gh workflow run release.yml -f tag=v0.5.0`.
+Publishing it runs `.github/workflows/release.yml`, which checks that the tag and the version agree, builds pynanigans and uploads it to PyPI with trusted publishing. If the upload of a release fails, `gh workflow run release.yml -f tag=<tag>` runs the workflow again for that tag.
 
 ## License
 
